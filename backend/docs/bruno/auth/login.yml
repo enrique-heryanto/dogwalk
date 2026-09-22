@@ -1,0 +1,35 @@
+info:
+  name: Login
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/auth/login"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "email": "test@example.com",
+        "password": "correct-password"
+      }
+
+docs: |
+  # Login
+
+  Authenticates with email + password and returns a signed JWT.
+
+  ## Success `200`
+  ```json
+  { "data": { "token": "<jwt>" } }
+  ```
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
+  - `422 validation_failed` - missing/invalid fields; `details` lists one
+    `{field, code, param?}` entry per failed field.
+  - `401 invalid_credentials` - unknown email or wrong password. Both cases return
+    the exact same code/message/timing on purpose, to prevent user enumeration.

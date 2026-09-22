@@ -1,0 +1,15 @@
+opencollection: "1.0.0"
+
+info:
+  name: dogwalk-backend
+
+request:
+  variables:
+    - name: base_url
+      value: http://localhost:8080
+
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

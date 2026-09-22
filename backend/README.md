@@ -9,7 +9,7 @@ cmd/api          HTTP + WebSocket process
 cmd/worker       scheduler process (deadline/expiry jobs)
 internal/config  env -> typed Config
 internal/app     composition root: wires repos -> services -> handlers, routes, WS handlers, jobs
-internal/server  gin.Engine, /api/v1, /ws, /healthz, graceful shutdown
+internal/server  gin.Engine, /api/v1, /ws, /healthz
 internal/middleware  JWT auth, role guard, CORS, request-id, recovery, logger
 internal/realtime    WebSocket hub + message envelope
 internal/worker      scheduler + job registry
@@ -18,6 +18,112 @@ internal/<domain>    one package per bounded context (see below)
 pkg/             reusable helpers with no dependency on internal/
 migrations/      SQL migrations (golang-migrate)
 ```
+
+## What each directory is for
+
+### `cmd/api` and `cmd/worker`
+
+These are the two things that actually get run (`go run ./cmd/api`, `go run ./cmd/api`).
+Both are thin: they do nothing except call, in order, `config.Load` -> `postgres.Connect` ->
+`app.Wire` (or `app.WireServices`) -> start something.
+
+- `cmd/api` starts the Gin server and the WebSocket hub. It handles requests only — it
+  never runs the scheduled jobs (`internal/worker`), so you can run several copies of
+  `cmd/api` behind a load balancer without a job firing twice.
+- `cmd/worker` builds the exact same domain services as `cmd/api` (via `app.WireServices`,
+  which skips HTTP handlers and the hub) and runs the jobs registered in `internal/worker`
+  on a timer. Exactly one instance of this process should run.
+
+### `internal/config`
+
+Reads environment variables (`PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_TTL`,
+`CORS_ORIGINS`, `UPLOAD_DIR`) into one typed `Config` struct, failing fast if something
+required is missing. Nothing outside `cmd/` and `internal/app` is allowed to call
+`os.Getenv` directly — every other package receives config values as arguments instead
+of reading the environment itself.
+
+### `internal/app` — the composition root
+
+This is the one package that is allowed to import every domain package. Nothing else may.
+Its job is purely wiring: construct every repository, pass each into its service,
+pass each service into its handler, and satisfy the small interfaces that one domain
+declares and another domain implements (for example `booking` declares a
+`PaymentProcessor` interface; `app` passes it `payment.Service`, which happens to
+implement that interface). It also registers each domain's routes on the Gin group
+built by `internal/server`, registers WebSocket message handlers on the hub built by
+`internal/realtime`, and registers jobs from `internal/worker`.
+
+Because domains only ever see interfaces (never each other's concrete types), no
+domain package imports another domain package. `internal/app` is the only place that
+knows the whole graph.
+
+### `internal/server`
+
+Owns the `gin.Engine` itself: installs the global middleware from
+`internal/middleware`, creates the `/api/v1` router group that every domain attaches
+its routes to, and mounts `GET /ws` (realtime hub) and `GET /healthz`. It contains no
+business logic and imports no domain package — it just provides the group that
+`internal/app` hands to each domain's `RegisterRoutes`.
+
+### `internal/middleware`
+
+Gin middleware shared across every route: `Auth` (parses the bearer JWT via `pkg/jwt`
+and stores user ID + role on the Gin context), `RequireRole(owner|walker)`, `CORS`,
+`RequestID`, `Recovery` (turns a panic into a 500 through `pkg/apperr`), and `Logger`.
+It never touches a service or a repository — it only reads/writes the request context.
+
+### `internal/realtime`
+
+The WebSocket hub, used by `chat` and `notification` to push messages to connected
+clients. It tracks every open connection per user (so a user with several browser
+tabs gets every push), and dispatches inbound messages (`chat.send`, `chat.read`,
+`ping`) to handler functions that domains register with `Hub.Handle`. Domains never
+import the concrete `Hub` type — they depend on a small `Publisher` interface
+(`Publish(ctx, userID, type, payload)`), which the hub implements and `internal/app`
+injects into them.
+
+### `internal/worker`
+
+The scheduler and job registry that `cmd/worker` runs. Each job is thin: it calls one
+method on a domain service (e.g. `booking.Service.ExpireUnpaid`) on a fixed interval
+and logs the result. All the actual deadline/expiry logic lives inside the `booking`
+domain, not here — this package is just the clock that triggers it.
+
+### `internal/platform/postgres`
+
+Wraps `sqlx` over the `pgx/v5` `stdlib` driver. `Connect` builds a `*sqlx.DB` from
+`DATABASE_URL`. The `sqlx.ExtContext` interface (`Exec`, `Query`, `QueryRow`, `Get`,
+`Select`) is satisfied by both `*sqlx.DB` and `*sqlx.Tx`, so a `repository.go` can run
+its queries either standalone or inside a transaction without caring which. `WithTx`
+wraps a function in a transaction and commits or rolls it back depending on whether
+the function returns an error — services call this when one use case has to touch
+more than one repository (accepting a request, for example, creates a booking row and
+updates the request row together). This is the only package, besides each domain's
+own `repository.go`, allowed to import `sqlx`/`pgx`. Struct fields that get scanned
+need explicit `db:"column_name"` tags — sqlx's default mapper only lowercases the Go
+field name, it doesn't split `CamelCase` (`PasswordHash` needs `db:"password_hash"`).
+
+### `internal/platform/storage`
+
+A one-method `Store` interface (`Save(ctx, name, reader) (url, error)`) used for
+uploaded chat images. The first implementation just writes files under `UPLOAD_DIR`
+and serves them from `/uploads/`; it can be swapped for S3/MinIO later without any
+change to `chat`.
+
+### `internal/<domain>`
+
+One package per bounded context, each following the same five-file shape described
+below. See the domain table for what each one owns and how they connect to each
+other through interfaces.
+
+### `pkg/`
+
+Small, generic helpers that don't know anything about this app's domains:
+`apperr` (typed errors + HTTP status mapping), `clock` (an injectable time source so
+deadline logic is testable), `geo` (haversine distance for matchmaking), `httpx`
+(the shared JSON response envelope and binding helpers), `jwt` (sign/parse access
+tokens). Every domain and platform package may import from `pkg/`, but `pkg/` never
+imports `internal/` — that's what keeps these packages generic.
 
 ## Domains
 
@@ -44,18 +150,87 @@ dto.go         request/response structs with binding tags + mappers
 errors.go      sentinel errors built on pkg/apperr
 ```
 
+## How the domains connect
+
+No domain imports another domain's package directly — that would create the kind of
+tangled, circular dependency graph the layout is designed to avoid. Instead, a domain
+that needs something from another domain *declares its own interface* for exactly what
+it needs, and `internal/app` passes in the real implementation at wiring time. The
+actual cross-domain wiring in this app:
+
+- `auth` doesn't have its own users table — it reads/writes credentials through a
+  repository interface it declares, which `user`'s data satisfies.
+- `booking` is the hub of the graph. It declares four consumer-side interfaces:
+  `PaymentProcessor` (implemented by `payment`, to charge/refund a request),
+  `ReviewGate` (implemented by `review`, to block a new request until the user's
+  pending reviews are done), `Notifier` (implemented by `notification`, to fire
+  lifecycle notifications), and `DogReader` (implemented by `dog`, to look up the
+  active dog on a request).
+- `chat` declares a `ParticipantChecker` interface, implemented by `booking`, to check
+  that the sender is actually the owner or walker on that request before it lets a
+  message through.
+- `user` gets a user's aggregated rating from `review` through another
+  consumer-declared interface, for public profiles.
+- `matchmaking` doesn't call any other domain at all — it queries the `users`,
+  `bookings` and `reviews` tables directly (read-only) since it owns no table of
+  its own.
+- `chat` and `notification` don't call each other, but both push messages out through
+  the same `realtime.Publisher` interface implemented by `internal/realtime`'s hub.
+
+`internal/app` is the only place all of these interface/implementation pairs actually
+get matched up.
+
 ## Rules
 
 1. `handler -> service -> repository -> postgres`. Never skip a layer.
-2. Gin types only in `handler.go`/`dto.go`; pgx types only in `repository.go` and `internal/platform/postgres`.
-3. Cross-domain calls are service -> service through an interface declared by the *consumer*
-   (e.g. `booking.ReviewGate`, implemented by `review.Service`). `internal/app` wires it.
-   Never import another domain's repository. This is also what prevents import cycles.
+2. Gin types only in `handler.go`/`dto.go`; pgx types only in `repository.go` and
+   `internal/platform/postgres`.
+3. Cross-domain calls are service -> service through an interface declared by the
+   *consumer* (e.g. `booking.ReviewGate`, implemented by `review.Service`).
+   `internal/app` wires it. Never import another domain's repository — this is also
+   what prevents import cycles.
+   The same rule applies *within* a domain: `service.go` declares the `Repository`
+   interface `Service` needs (not `repository.go`, which only exports the concrete
+   struct); `handler.go` declares the narrow interface it needs from the service
+   (e.g. `LoginService`), never a dependency on the concrete `*Service`.
 4. `realtime` and `worker` depend on domains; domains only depend on small interfaces
    (`realtime.Publisher`), never on the hub or scheduler concretely.
 5. `pkg/` never imports `internal/`.
-6. Worker jobs are thin: one job calls one service method. Deadline logic stays in the domain
-   and reads time through `pkg/clock`.
+6. Worker jobs are thin: one job calls one service method. Deadline logic stays in the
+   domain and reads time through `pkg/clock`.
+
+## HTTP response envelope & errors
+
+- Success: `{"data": ...}`. Error: `{"error": {"code", "message", "details"?}}` —
+  `details` is only present when it has content, never emitted as `null`.
+- `code` is always lowercase `snake_case`, including field-level validation codes
+  (those come straight from go-playground/validator tag names).
+- `pkg/apperr.Kind` decides the HTTP status: `malformed` (400), `validation` (422),
+  `unauthorized` (401), `not_found` (404), `conflict` (409), `forbidden` (403),
+  `internal` (500).
+- Malformed requests (bad JSON, wrong field types) and field-level validation
+  failures (missing/invalid values) are different `Kind`s, not the same bucket —
+  `pkg/httpx.ResolveBindError` tells them apart via
+  `errors.AsType[validator.ValidationErrors]`. Validation errors carry
+  `details: [{field, code, param?}]`, one entry per failed field; malformed requests
+  carry no details.
+- Every service method should return either `nil` or a `*apperr.Error` so the client
+  gets a specific code — `httpx.Error` falls back to a generic `internal_error` for
+  anything else, but that fallback loses the specific code.
+- 5xx responses are logged server-side (`log.Printf` in `httpx.Error`: method, path,
+  status, code, message, wrapped cause). 4xx is not logged. The wrapped cause is
+  never sent to the client.
+
+## Auth specifics
+
+- Passwords: bcrypt (`bcrypt.DefaultCost`).
+- `Login` runs a bcrypt comparison against a precomputed dummy hash even when the
+  email isn't found, so an unknown-email response takes the same time as a
+  known-email/wrong-password one (prevents user enumeration via timing).
+- JWT: `golang-jwt/jwt/v5`, HS256. User id is the standard `sub` claim
+  (`jwt.RegisteredClaims.Subject`), not a custom `user_id` claim. No refresh tokens
+  yet (deliberate).
+- Unknown email and wrong password return the identical `invalid_credentials` error.
 
 ## Running
 
@@ -64,4 +239,13 @@ cp .env.example .env
 make migrate-up
 make run-api     # :8080
 make run-worker
+```
+
+`cmd/api` is real today and can be run without the `Makefile` (which doesn't exist
+yet):
+
+```
+export $(grep -v '^#' .env | xargs)   # or set PORT/DATABASE_URL/JWT_SECRET/JWT_TTL directly
+go run ./cmd/api
+psql "$DATABASE_URL" -f migrations/000001_create_users_table.up.sql   # until a migrate CLI/Makefile exists
 ```
