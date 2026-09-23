@@ -68,7 +68,7 @@ business logic and imports no domain package — it just provides the group that
 ### `internal/middleware`
 
 Gin middleware shared across every route: `Auth` (parses the bearer JWT via `pkg/jwt`
-and stores user ID + role on the Gin context), `RequireRole(owner|walker)`, `CORS`,
+and stores user ID + role on the Gin context), `RequireRole(pet-owner|walker)`, `CORS`,
 `RequestID`, `Recovery` (turns a panic into a 500 through `pkg/apperr`), and `Logger`.
 It never touches a service or a repository — it only reads/writes the request context.
 
@@ -192,7 +192,11 @@ get matched up.
    The same rule applies *within* a domain: `service.go` declares the `Repository`
    interface `Service` needs (not `repository.go`, which only exports the concrete
    struct); `handler.go` declares the narrow interface it needs from the service
-   (e.g. `LoginService`), never a dependency on the concrete `*Service`.
+   (e.g. `AuthService`), never a dependency on the concrete `*Service`. Service
+   methods taking more than one or two related fields take a single params struct
+   (`LoginParams`, `RegisterParams`) rather than individual positional args, mirroring
+   `NewUser` on the repository write side; the handler maps its bound DTO into the
+   params struct, so binding tags never leak into the service layer.
 4. `realtime` and `worker` depend on domains; domains only depend on small interfaces
    (`realtime.Publisher`), never on the hub or scheduler concretely.
 5. `pkg/` never imports `internal/`.

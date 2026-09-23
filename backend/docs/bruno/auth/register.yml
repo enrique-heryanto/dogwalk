@@ -1,0 +1,45 @@
+info:
+  name: Register
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/api/v1/auth/register"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "email": "test2@example.com",
+        "password": "correct-password",
+        "password_confirmation": "correct-",
+        "name": "Test Owner 2",
+        "phone": "0000000001"
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |
+  # Register
+
+  Creates a new account (always role `pet-owner`) and returns a signed JWT.
+
+  ## Success `201`
+  ```json
+  { "data": { "token": "<jwt>" } }
+  ```
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
+  - `422 validation_failed` - missing/invalid fields (e.g. `password_confirmation`
+    not matching `password`, password over 72 bytes); `details` lists one
+    `{field, code, param?}` entry per failed field.
+  - `409 email_taken` - email is already registered. Uniqueness needs a DB
+    round-trip, so it's reported as a Conflict rather than a Validation error.

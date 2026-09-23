@@ -48,6 +48,10 @@ func Validation(code, message string) *Error {
 	return New(KindValidation, code, message)
 }
 
+func Conflict(code, message string) *Error {
+	return New(KindConflict, code, message)
+}
+
 func Malformed(code, message string) *Error {
 	return New(KindMalformed, code, message)
 }

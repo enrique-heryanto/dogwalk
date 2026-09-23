@@ -5,6 +5,8 @@
 // user repository interface it declares.
 //
 // Routes: POST /api/v1/auth/register, POST /api/v1/auth/login.
+// Registration always creates role "pet-owner" (not client-selectable);
+// walker accounts are provisioned through a separate flow, not yet designed.
 // Passwords are hashed with bcrypt; tokens are issued via pkg/jwt with the
 // user id as the standard "sub" claim plus a custom "role" claim.
 //

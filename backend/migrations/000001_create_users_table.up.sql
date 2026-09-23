@@ -1,11 +1,11 @@
 CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    role          TEXT NOT NULL,        -- 'owner' | 'walker' (checked in app)
-    email         VARCHAR NOT NULL UNIQUE,
-    password_hash VARCHAR NOT NULL,
-    name          VARCHAR NOT NULL,
-    phone         VARCHAR NOT NULL,
-    address       VARCHAR,
+    role          TEXT NOT NULL,        -- 'pet-owner' | 'walker' (checked in app)
+    email         TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    phone         TEXT NOT NULL,
+    address       TEXT,
     latitude      NUMERIC,
     longitude     NUMERIC,
     hourly_rate   NUMERIC,              -- walker's rate; unused for owners
