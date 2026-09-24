@@ -5,8 +5,10 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required"`
 }
 
-type LoginResponse struct {
-	Token string `json:"token"`
+type AuthResponse struct {
+	ID    int64  `json:"id"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
 }
 
 type RegisterRequest struct {

@@ -58,36 +58,36 @@ func NewService(repo Repository, jwtSecret string, jwtTTL time.Duration) *Servic
 	return &Service{repo: repo, jwtSecret: jwtSecret, jwtTTL: jwtTTL}
 }
 
-func (s *Service) Login(ctx context.Context, params LoginParams) (string, error) {
+func (s *Service) Login(ctx context.Context, params LoginParams) (string, User, error) {
 	email := normalizeEmail(params.Email)
 
 	u, err := s.repo.GetByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrUserNotFound) {
 			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(params.Password))
-			return "", errInvalidCredentials()
+			return "", User{}, errInvalidCredentials()
 		}
-		return "", apperr.Internal("login_failed", "could not log in", err)
+		return "", User{}, apperr.Internal("login_failed", "could not log in", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(params.Password)); err != nil {
-		return "", errInvalidCredentials()
+		return "", User{}, errInvalidCredentials()
 	}
 
 	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID, u.Role)
 	if err != nil {
-		return "", apperr.Internal("token_sign_failed", "could not log in", err)
+		return "", User{}, apperr.Internal("token_sign_failed", "could not log in", err)
 	}
 
-	return token, nil
+	return token, u, nil
 }
 
-func (s *Service) Register(ctx context.Context, params RegisterParams) (string, error) {
+func (s *Service) Register(ctx context.Context, params RegisterParams) (string, User, error) {
 	email := normalizeEmail(params.Email)
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(params.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return "", apperr.Internal("password_hash_failed", "could not create account", err)
+		return "", User{}, apperr.Internal("password_hash_failed", "could not create account", err)
 	}
 
 	u, err := s.repo.Create(ctx, NewUser{
@@ -99,15 +99,15 @@ func (s *Service) Register(ctx context.Context, params RegisterParams) (string, 
 	})
 	if err != nil {
 		if errors.Is(err, ErrEmailTaken) {
-			return "", errEmailTaken()
+			return "", User{}, errEmailTaken()
 		}
-		return "", apperr.Internal("register_failed", "could not create account", err)
+		return "", User{}, apperr.Internal("register_failed", "could not create account", err)
 	}
 
 	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID, u.Role)
 	if err != nil {
-		return "", apperr.Internal("token_sign_failed", "could not create account", err)
+		return "", User{}, apperr.Internal("token_sign_failed", "could not create account", err)
 	}
 
-	return token, nil
+	return token, u, nil
 }

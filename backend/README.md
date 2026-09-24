@@ -67,10 +67,12 @@ business logic and imports no domain package — it just provides the group that
 
 ### `internal/middleware`
 
-Gin middleware shared across every route: `Auth` (parses the bearer JWT via `pkg/jwt`
-and stores user ID + role on the Gin context), `RequireRole(pet-owner|walker)`, `CORS`,
-`RequestID`, `Recovery` (turns a panic into a 500 through `pkg/apperr`), and `Logger`.
-It never touches a service or a repository — it only reads/writes the request context.
+Gin middleware shared across every route: `Auth` (reads the JWT from the
+`access_token` HttpOnly cookie via `pkg/jwt` and stores user ID + role on the Gin
+context; `SetAuthCookie`/`ClearAuthCookie` set/expire that cookie), `RequireRole(pet-owner|walker)`,
+`CORS`, `RequestID`, `Recovery` (turns a panic into a 500 through `pkg/apperr`), and
+`Logger`. It never touches a service or a repository — it only reads/writes the
+request context.
 
 ### `internal/realtime`
 
