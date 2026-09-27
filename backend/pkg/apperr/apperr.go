@@ -52,6 +52,14 @@ func Conflict(code, message string) *Error {
 	return New(KindConflict, code, message)
 }
 
+func NotFound(code, message string) *Error {
+	return New(KindNotFound, code, message)
+}
+
+func Forbidden(code, message string) *Error {
+	return New(KindForbidden, code, message)
+}
+
 func Malformed(code, message string) *Error {
 	return New(KindMalformed, code, message)
 }

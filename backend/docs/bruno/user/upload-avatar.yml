@@ -1,0 +1,48 @@
+info:
+  name: Upload Avatar
+  type: http
+  seq: 3
+
+http:
+  url: "{{base_url}}/api/v1/me/avatar"
+  method: POST
+  body:
+    type: multipartForm
+    data:
+      - name: avatar
+        type: file
+        value:
+          - photo.jpg
+
+docs: |
+  # Upload Avatar
+
+  Replaces the signed-in user's avatar. `multipart/form-data` with a single
+  file part named `avatar`.
+
+  The file type is decided by **sniffing the first 512 bytes** — the
+  `Content-Type` header you send and the filename's extension are both
+  ignored, so renaming `evil.gif` to `photo.jpg` is rejected. Allowed:
+  `image/jpeg`, `image/png`, `image/webp`. Max 5 MB.
+
+  The stored filename is server-generated (random hex + the sniffed
+  extension); the uploaded filename is never used, so it can't influence where
+  the file lands. Uploading a new avatar deletes the previous file.
+
+  ## Success `200`
+  Returns the full profile, same shape as `GET /api/v1/me`, with the new
+  `avatar_url`.
+
+  ## Errors
+  - `422 avatar_required` - no `avatar` part in the form.
+  - `422 avatar_empty` - the file has no bytes.
+  - `422 avatar_too_large` - over 5 MB. Enforced against bytes actually read,
+    so a lying `Content-Length` (or a chunked body with none) can't get past it.
+  - `422 avatar_unsupported_type` - the sniffed type isn't JPEG/PNG/WebP.
+  - `400 malformed_request` - the body isn't a parseable multipart form.
+  - `401 unauthenticated`
+  - `404 profile_not_found`
+  - `500 avatar_store_failed` / `500 avatar_update_failed` - disk or DB failure.
+    The file is written before the row is updated, and removed again if the
+    update fails, so a failed upload never leaves an orphaned file or a row
+    pointing at a missing one.

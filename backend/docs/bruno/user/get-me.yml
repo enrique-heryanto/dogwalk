@@ -1,0 +1,36 @@
+info:
+  name: Get My Profile
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/me"
+  method: GET
+
+docs: |
+  # Get My Profile
+
+  Returns the signed-in user's profile. Authentication is the `access_token`
+  cookie set by Login/Register, so no header is needed — just run one of those
+  requests first in the same session.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "id": 1,
+      "name": "Test Owner",
+      "email": "test@example.com",
+      "phone": "0000000001",
+      "avatar_url": "/uploads/avatars/9f3c1e.jpg"
+    }
+  }
+  ```
+
+  `avatar_url` is `null` when no avatar is set. It's a path, not an absolute
+  URL — prefix it with the API origin. Files are served straight off disk from
+  `UPLOAD_DIR`.
+
+  ## Errors
+  - `401 unauthenticated` - cookie missing, expired, or signed with another secret.
+  - `404 profile_not_found` - the token is valid but the row is gone (deleted account).

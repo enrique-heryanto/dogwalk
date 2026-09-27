@@ -69,10 +69,17 @@ business logic and imports no domain package — it just provides the group that
 
 Gin middleware shared across every route: `Auth` (reads the JWT from the
 `access_token` HttpOnly cookie via `pkg/jwt` and stores user ID + role on the Gin
-context; `SetAuthCookie`/`ClearAuthCookie` set/expire that cookie), `RequireRole(pet-owner|walker)`,
-`CORS`, `RequestID`, `Recovery` (turns a panic into a 500 through `pkg/apperr`), and
-`Logger`. It never touches a service or a repository — it only reads/writes the
-request context.
+context; `SetAuthCookie`/`ClearAuthCookie` set/expire that cookie),
+`MaxBodySize(limit)`, `RequireRole(pet-owner|walker)`, `CORS`, `RequestID`, `Recovery`
+(turns a panic into a 500 through `pkg/apperr`), and `Logger`. It never touches a
+service or a repository — it only reads/writes the request context.
+
+`MaxBodySize` caps the request body on upload routes so an oversized body costs at
+most `limit+1` bytes regardless of what `Content-Length` claims. It doesn't write the
+error itself: the read fails in whichever handler consumes the body, and that domain
+maps `*http.MaxBytesError` to its own code (`avatar_too_large` for
+`POST /me/avatar`). Apply it per route — these don't stack, since a wider limit
+wrapped around a narrower one leaves the narrower one in force.
 
 ### `internal/realtime`
 
@@ -107,10 +114,18 @@ field name, it doesn't split `CamelCase` (`PasswordHash` needs `db:"password_has
 
 ### `internal/platform/storage`
 
-A one-method `Store` interface (`Save(ctx, name, reader) (url, error)`) used for
-uploaded chat images. The first implementation just writes files under `UPLOAD_DIR`
-and serves them from `/uploads/`; it can be swapped for S3/MinIO later without any
-change to `chat`.
+`LocalStore` writes uploaded files (avatars today, chat images later) under
+`UPLOAD_DIR`, which `internal/app` serves from `/uploads/`. It deals purely in paths
+relative to that root and knows nothing about URLs — building a fetchable URL is the
+job of whichever domain owns the column, so the same file can move to a CDN later
+without touching this package.
+
+`Save` writes to a temp file in the destination directory and renames it into place,
+so an interrupted copy never leaves a partially written file where a reader could
+find it. Every path is checked with `filepath.IsLocal` before being joined onto the
+root, so a stored path can't escape it. Per the usual rule the interface lives with
+the consumer (`user.AvatarStore`), not here — an S3/MinIO store is just a second type
+that satisfies it.
 
 ### `internal/<domain>`
 

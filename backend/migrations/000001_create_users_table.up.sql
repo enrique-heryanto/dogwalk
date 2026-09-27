@@ -5,6 +5,7 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     name          TEXT NOT NULL,
     phone         TEXT NOT NULL,
+    avatar_path   TEXT,                 -- relative to UPLOAD_DIR, e.g. 'avatars/9f3c.jpg'
     address       TEXT,
     latitude      NUMERIC,
     longitude     NUMERIC,

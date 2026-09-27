@@ -20,12 +20,18 @@ http:
 docs: |
   # Login
 
-  Authenticates with email + password and returns a signed JWT.
+  Authenticates with email + password. The signed JWT is **not** in the body —
+  it's set as an HttpOnly `access_token` cookie so client-side JS can never
+  read it (XSS mitigation). Every authenticated request just sends that cookie;
+  there's no `Authorization` header anywhere in this API.
 
   ## Success `200`
   ```json
-  { "data": { "token": "<jwt>" } }
+  { "data": { "id": 1, "email": "test@example.com", "role": "pet-owner" } }
   ```
+
+  Plus `Set-Cookie: access_token=<jwt>; Path=/; Max-Age=<JWT_TTL>; HttpOnly;
+  SameSite=Lax`. `Secure` is off until the API is served over HTTPS.
 
   ## Errors
   - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.

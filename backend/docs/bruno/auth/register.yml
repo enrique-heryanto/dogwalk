@@ -29,12 +29,17 @@ settings:
 docs: |
   # Register
 
-  Creates a new account (always role `pet-owner`) and returns a signed JWT.
+  Creates a new account (always role `pet-owner`) and signs it in. As with
+  Login, the JWT comes back as an HttpOnly `access_token` cookie rather than in
+  the body — `role` is not a client-selectable field, and walker accounts are
+  provisioned through a separate flow.
 
   ## Success `201`
   ```json
-  { "data": { "token": "<jwt>" } }
+  { "data": { "id": 1, "email": "test2@example.com", "role": "pet-owner" } }
   ```
+
+  Plus the same `Set-Cookie: access_token=...` header Login sets.
 
   ## Errors
   - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.

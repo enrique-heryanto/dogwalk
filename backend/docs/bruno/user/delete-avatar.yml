@@ -1,0 +1,23 @@
+info:
+  name: Delete Avatar
+  type: http
+  seq: 4
+
+http:
+  url: "{{base_url}}/api/v1/me/avatar"
+  method: DELETE
+
+docs: |
+  # Delete Avatar
+
+  Clears the signed-in user's avatar and deletes the file from disk.
+  Idempotent — calling it with no avatar set succeeds and changes nothing.
+
+  ## Success `200`
+  Returns the full profile, same shape as `GET /api/v1/me`, with
+  `avatar_url: null`.
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 profile_not_found`
+  - `500 avatar_update_failed` - DB failure.
