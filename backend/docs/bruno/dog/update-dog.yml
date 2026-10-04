@@ -1,0 +1,39 @@
+info:
+  name: Update Dog
+  type: http
+  seq: 4
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}"
+  method: PUT
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "name": "Paul",
+        "age": 4,
+        "breed": "Shiba Inu",
+        "size_kg": 11,
+        "avg_walk_time_minutes": 45,
+        "feeding_permissions": "No treats.",
+        "special_needs": "Pulls on the leash near cats.",
+        "vaccination_info": "Rabies and DHPP up to date (2026-03)."
+      }
+
+docs: |
+  # Update Dog
+
+  Full replace: same body and rules as Create Dog, every field required. The
+  avatar is untouched — use the avatar endpoints for that.
+
+  ## Success `200`
+  Returns the full updated dog, same shape as Get Dog.
+
+  ## Errors
+  - `400 malformed_request`
+  - `422 validation_failed`
+  - `401 unauthenticated`
+  - `404 dog_not_found` - see Get Dog.

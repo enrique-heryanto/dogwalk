@@ -1,0 +1,41 @@
+info:
+  name: Upload Dog Avatar
+  type: http
+  seq: 6
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}/avatar"
+  method: POST
+  body:
+    type: multipartForm
+    data:
+      - name: avatar
+        type: file
+        value:
+          - photo.jpg
+
+docs: |
+  # Upload Dog Avatar
+
+  Replaces the dog's avatar. Works exactly like Upload Avatar on `/me/avatar`:
+  `multipart/form-data` with a single file part named `avatar`, type decided by
+  **sniffing the first 512 bytes** (the `Content-Type` and filename are
+  ignored). Allowed: `image/jpeg`, `image/png`, `image/webp`. Max 5 MB.
+
+  Stored under `dog-avatars/` with a server-generated random filename.
+  Uploading a new avatar deletes the previous file.
+
+  ## Success `200`
+  Returns the full dog, same shape as Get Dog, with the new `avatar_url`.
+
+  ## Errors
+  - `422 avatar_required` - no `avatar` part in the form.
+  - `422 avatar_empty` - the file has no bytes.
+  - `422 avatar_too_large` - over 5 MB (enforced against bytes actually read).
+  - `422 avatar_unsupported_type` - the sniffed type isn't JPEG/PNG/WebP.
+  - `400 malformed_request` - the body isn't a parseable multipart form.
+  - `401 unauthenticated`
+  - `404 dog_not_found` - see Get Dog.
+  - `500 avatar_store_failed` / `500 avatar_update_failed` - disk or DB failure.
+    A failed upload never leaves an orphaned file or a row pointing at a
+    missing one.

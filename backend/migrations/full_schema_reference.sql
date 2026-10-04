@@ -7,18 +7,25 @@
 --     are plain TEXT. Valid-value checks are enforced in the application, not the DB.
 --   * latitude/longitude are plain NUMERIC for now (PostGIS geometry types may replace
 --     these later).
+--   * Every string column is TEXT (db.dbml's varchar is ignored). No length limits in
+--     the DB — character limits are validated in the application.
+--   * No column defaults except timestamp DEFAULT now(). Status/flag defaults from
+--     db.dbml (status 'awaiting_payment'/'confirmed'/'pending', is_late/is_read false)
+--     are set by the application on insert instead, so changing them needs no migration.
 --   * created_at/updated_at/sent_at columns are NOT NULL in addition to their DEFAULT
 --     now(), since db.dbml gives them a default without explicitly marking [not null].
+--   * dogs: every profile column is NOT NULL, plus an avatar_path column (nullable =
+--     no avatar). size_kg is DECIMAL.
 
 CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     role          TEXT NOT NULL,        -- 'pet-owner' | 'walker' (checked in app)
-    email         VARCHAR NOT NULL UNIQUE,
-    password_hash VARCHAR NOT NULL,
-    name          VARCHAR NOT NULL,
-    phone         VARCHAR NOT NULL,
-    avatar_path   VARCHAR,              -- relative to UPLOAD_DIR, e.g. 'avatars/9f3c.jpg'
-    address       VARCHAR,
+    email         TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    phone         TEXT NOT NULL,
+    avatar_path   TEXT,                 -- relative to UPLOAD_DIR, e.g. 'avatars/9f3c.jpg'
+    address       TEXT,
     latitude      NUMERIC,
     longitude     NUMERIC,
     hourly_rate   NUMERIC,              -- walker's rate; unused for owners
@@ -29,28 +36,31 @@ CREATE TABLE users (
 CREATE TABLE dogs (
     id                    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     owner_id              BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    name                  VARCHAR NOT NULL,
-    age                   INT,
-    breed                 VARCHAR,
-    size_kg               NUMERIC,
-    avg_walk_time_minutes INT,
-    feeding_permissions   TEXT,
-    special_needs         TEXT,
-    vaccination_info      TEXT,
+    name                  TEXT NOT NULL,
+    age                   INT NOT NULL,
+    breed                 TEXT NOT NULL,
+    size_kg               DECIMAL NOT NULL,
+    avg_walk_time_minutes INT NOT NULL,
+    feeding_permissions   TEXT NOT NULL,
+    special_needs         TEXT NOT NULL,
+    vaccination_info      TEXT NOT NULL,
+    avatar_path           TEXT,                 -- relative to UPLOAD_DIR, e.g. 'dog-avatars/9f3c.jpg'
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at            TIMESTAMPTZ  -- soft delete; row kept forever for walk history
+    deleted_at            TIMESTAMPTZ           -- soft delete; row kept forever for walk history
 );
+
+CREATE INDEX dogs_owner_active_idx ON dogs (owner_id) WHERE deleted_at IS NULL;
 
 CREATE TABLE booking_requests (
     id                     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    code                   VARCHAR NOT NULL UNIQUE,
+    code                   TEXT NOT NULL UNIQUE,
     owner_id               BIGINT NOT NULL REFERENCES users (id),
     walker_id              BIGINT NOT NULL REFERENCES users (id),
     dog_id                 BIGINT NOT NULL REFERENCES dogs (id) ON DELETE RESTRICT,
-    status                 TEXT NOT NULL DEFAULT 'awaiting_payment',
+    status                 TEXT NOT NULL,
     scheduled_at           TIMESTAMPTZ NOT NULL,
-    address                VARCHAR NOT NULL,
+    address                TEXT NOT NULL,
     latitude               NUMERIC,
     longitude              NUMERIC,
     instructions           TEXT,
@@ -67,13 +77,13 @@ CREATE TABLE booking_requests (
 CREATE TABLE bookings (
     id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     request_id          BIGINT NOT NULL UNIQUE REFERENCES booking_requests (id) ON DELETE CASCADE,
-    status              TEXT NOT NULL DEFAULT 'confirmed',
-    start_code          VARCHAR,
+    status              TEXT NOT NULL,
+    start_code          TEXT,
     started_at          TIMESTAMPTZ,
     ended_at            TIMESTAMPTZ,
     cancelled_at        TIMESTAMPTZ,
-    cancellation_reason VARCHAR,
-    is_late             BOOLEAN NOT NULL DEFAULT false,
+    cancellation_reason TEXT,
+    is_late             BOOLEAN NOT NULL,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -81,9 +91,9 @@ CREATE TABLE bookings (
 CREATE TABLE payments (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     request_id BIGINT NOT NULL UNIQUE REFERENCES booking_requests (id) ON DELETE CASCADE,
-    method     VARCHAR NOT NULL,
+    method     TEXT NOT NULL,
     amount     NUMERIC NOT NULL,
-    status     TEXT NOT NULL DEFAULT 'pending',
+    status     TEXT NOT NULL,
     paid_at    TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -93,7 +103,7 @@ CREATE TABLE messages (
     request_id BIGINT NOT NULL REFERENCES booking_requests (id) ON DELETE CASCADE,
     sender_id  BIGINT NOT NULL REFERENCES users (id),
     body       TEXT,
-    image_url  VARCHAR,
+    image_url  TEXT,
     sent_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -112,9 +122,9 @@ CREATE TABLE notifications (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id    BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     request_id BIGINT REFERENCES booking_requests (id) ON DELETE CASCADE,
-    type       VARCHAR NOT NULL,
-    message    VARCHAR NOT NULL,
-    is_read    BOOLEAN NOT NULL DEFAULT false,
+    type       TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    is_read    BOOLEAN NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -123,6 +133,6 @@ CREATE TABLE walker_penalties (
     booking_id BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
     walker_id  BIGINT NOT NULL REFERENCES users (id),
     amount     NUMERIC NOT NULL,
-    reason     VARCHAR,
+    reason     TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

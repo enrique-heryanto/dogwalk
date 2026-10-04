@@ -5,6 +5,7 @@ import (
 
 	"dogwalk/internal/auth"
 	"dogwalk/internal/config"
+	"dogwalk/internal/dog"
 	"dogwalk/internal/middleware"
 	"dogwalk/internal/platform/storage"
 	"dogwalk/internal/server"
@@ -28,4 +29,9 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 	userService := user.NewService(userRepo, avatarStore)
 	userHandler := user.NewHandler(userService)
 	userHandler.RegisterRoutes(authed)
+
+	dogRepo := dog.NewRepository(db)
+	dogService := dog.NewService(dogRepo, avatarStore)
+	dogHandler := dog.NewHandler(dogService)
+	dogHandler.RegisterRoutes(authed)
 }

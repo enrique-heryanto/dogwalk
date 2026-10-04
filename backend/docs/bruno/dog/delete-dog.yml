@@ -1,0 +1,24 @@
+info:
+  name: Delete Dog
+  type: http
+  seq: 5
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}"
+  method: DELETE
+
+docs: |
+  # Delete Dog
+
+  Soft-deletes the dog: it disappears from List/Get and can't be edited or
+  picked for a new booking, but the row is kept forever so walk history still
+  resolves it (shown as "Paul (removed)"). The avatar file is kept too, for the
+  same reason.
+
+  ## Success `204`
+  No body.
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 dog_not_found` - see Get Dog. Deleting an already-deleted dog is also
+    `404`.

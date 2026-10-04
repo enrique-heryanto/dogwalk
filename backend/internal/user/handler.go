@@ -2,14 +2,13 @@ package user
 
 import (
 	"context"
-	"errors"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"dogwalk/internal/middleware"
 	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/httpx"
+	"dogwalk/pkg/imageupload"
 )
 
 const (
@@ -99,7 +98,7 @@ func (h *Handler) UploadAvatar(c *gin.Context) {
 	// the file is already under the limit.
 	fh, err := c.FormFile(avatarFormField)
 	if err != nil {
-		httpx.Error(c, resolveFormFileError(err))
+		httpx.Error(c, imageupload.ResolveFormFileError(avatarFormField, maxAvatarBytes, err))
 		return
 	}
 
@@ -136,17 +135,4 @@ func (h *Handler) DeleteAvatar(c *gin.Context) {
 	}
 
 	httpx.OK(c, newProfileResponse(profile))
-}
-
-// resolveFormFileError separates the three ways reading the file part can
-// fail: the body was too big, the part is missing, or the form itself is
-// unparseable.
-func resolveFormFileError(err error) *apperr.Error {
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return errAvatarTooLarge()
-	}
-	if errors.Is(err, http.ErrMissingFile) {
-		return errAvatarRequired()
-	}
-	return apperr.Malformed("malformed_request", "request body is not a valid multipart form")
 }

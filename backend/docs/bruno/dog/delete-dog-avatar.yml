@@ -1,0 +1,22 @@
+info:
+  name: Delete Dog Avatar
+  type: http
+  seq: 7
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}/avatar"
+  method: DELETE
+
+docs: |
+  # Delete Dog Avatar
+
+  Clears the dog's avatar and deletes the file from disk. Idempotent — calling
+  it with no avatar set succeeds and changes nothing.
+
+  ## Success `200`
+  Returns the full dog, same shape as Get Dog, with `avatar_url: null`.
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 dog_not_found` - see Get Dog.
+  - `500 avatar_update_failed` - DB failure.

@@ -1,0 +1,67 @@
+info:
+  name: Create Dog
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/dogs"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "name": "Paul",
+        "age": 3,
+        "breed": "Shiba Inu",
+        "size_kg": 10.5,
+        "avg_walk_time_minutes": 30,
+        "feeding_permissions": "One treat after the walk is fine.",
+        "special_needs": "",
+        "vaccination_info": "Rabies and DHPP up to date (2026-03)."
+      }
+
+docs: |
+  # Create Dog
+
+  Adds a dog to the signed-in user's account. Any authenticated user can call
+  it; the dog's owner is always the caller (there is no `owner_id` field).
+
+  Every field is required — the columns are all `NOT NULL`:
+  - `name`, `breed` - non-empty, max 100 chars.
+  - `age` - integer >= 0 (0 is a puppy under a year).
+  - `size_kg` - number > 0.
+  - `avg_walk_time_minutes` - integer > 0.
+  - `feeding_permissions`, `special_needs`, `vaccination_info` - must be
+    present (not omitted, not `null`), but may be `""` when there's nothing
+    to say. Max 2000 chars.
+
+  Limits live in the API, not the DB, so they can change without a migration.
+
+  ## Success `201`
+  ```json
+  {
+    "data": {
+      "id": 1,
+      "name": "Paul",
+      "age": 3,
+      "breed": "Shiba Inu",
+      "size_kg": 10.5,
+      "avg_walk_time_minutes": 30,
+      "feeding_permissions": "One treat after the walk is fine.",
+      "special_needs": "",
+      "vaccination_info": "Rabies and DHPP up to date (2026-03).",
+      "avatar_url": null,
+      "created_at": "2026-10-04T10:00:00Z",
+      "updated_at": "2026-10-04T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
+  - `422 validation_failed` - missing/invalid fields; `details` lists one
+    `{field, code, param?}` entry per failed field.
+  - `401 unauthenticated`

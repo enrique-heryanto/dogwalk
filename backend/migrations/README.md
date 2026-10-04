@@ -4,8 +4,16 @@ Plain SQL, applied with [golang-migrate](https://github.com/golang-migrate/migra
 
 Naming: `NNNNNN_short_name.up.sql` / `NNNNNN_short_name.down.sql`, six-digit zero-padded sequence.
 
-The first migration (`000001_init`) mirrors `documentation/db.dbml`: enums `user_role`, `request_status`,
-`booking_status`, `payment_status`; tables `users`, `dogs`, `booking_requests`, `bookings`, `payments`,
-`messages`, `reviews`, `notifications`, `walker_penalties`; and the FKs/unique indexes listed there.
+| Migration | Creates |
+|---|---|
+| `000001_create_users_table` | `users` |
+| `000002_create_dogs_table` | `dogs` (+ partial index on active dogs per owner) |
+
+`full_schema_reference.sql` is a reference-only dump of the end-state schema from
+`documentation/db.dbml` (not `NNNNNN`-named, so golang-migrate ignores it). It lists
+the project's deliberate deviations from the dbml at the top: no Postgres `ENUM`s, every
+string column is `TEXT` with no length limit, and no column defaults besides timestamp
+`DEFAULT now()` — enums, character limits and defaults are all enforced in the Go
+application layer.
 
 Run with `make migrate-up` / `make migrate-down` (requires `DATABASE_URL`).

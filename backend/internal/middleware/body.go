@@ -14,7 +14,7 @@ import (
 //
 // It deliberately doesn't write the error response itself. The read fails
 // inside whichever handler consumes the body, and each domain reports it with
-// its own code (see resolveFormFileError in internal/user). A handler that
+// its own code (see imageupload.ResolveFormFileError). A handler that
 // reads the body must map *http.MaxBytesError, or httpx.Error falls back to a
 // generic 500.
 //

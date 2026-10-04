@@ -23,6 +23,11 @@ func Created(c *gin.Context, data any) {
 	c.JSON(http.StatusCreated, gin.H{"data": data})
 }
 
+// NoContent writes a bare 204 — there's no envelope, since a 204 has no body.
+func NoContent(c *gin.Context) {
+	c.Status(http.StatusNoContent)
+}
+
 func Error(c *gin.Context, err error) {
 	appErr, ok := err.(*apperr.Error)
 	if !ok {

@@ -1,0 +1,24 @@
+info:
+  name: Get Dog
+  type: http
+  seq: 3
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}"
+  method: GET
+
+docs: |
+  # Get Dog
+
+  Returns one of the signed-in user's dogs. Same shape as the Create Dog
+  response. `avatar_url` is `null` when no avatar is set; like the profile
+  avatar it's a path, not an absolute URL — prefix it with the API origin.
+
+  ## Success `200`
+  See Create Dog.
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 dog_not_found` - no such dog, the dog belongs to someone else, it was
+    deleted, or `:id` isn't an integer. All four look identical on purpose, so
+    the API never confirms another owner's dog id exists.

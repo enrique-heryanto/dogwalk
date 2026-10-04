@@ -78,8 +78,9 @@ service or a repository — it only reads/writes the request context.
 most `limit+1` bytes regardless of what `Content-Length` claims. It doesn't write the
 error itself: the read fails in whichever handler consumes the body, and that domain
 maps `*http.MaxBytesError` to its own code (`avatar_too_large` for
-`POST /me/avatar`). Apply it per route — these don't stack, since a wider limit
-wrapped around a narrower one leaves the narrower one in force.
+`POST /me/avatar` and `POST /dogs/:id/avatar`). Apply it per route — these don't
+stack, since a wider limit wrapped around a narrower one leaves the narrower one in
+force.
 
 ### `internal/realtime`
 
@@ -138,8 +139,10 @@ other through interfaces.
 Small, generic helpers that don't know anything about this app's domains:
 `apperr` (typed errors + HTTP status mapping), `clock` (an injectable time source so
 deadline logic is testable), `geo` (haversine distance for matchmaking), `httpx`
-(the shared JSON response envelope and binding helpers), `jwt` (sign/parse access
-tokens). Every domain and platform package may import from `pkg/`, but `pkg/` never
+(the shared JSON response envelope and binding helpers), `imageupload` (sniffs an
+uploaded image's real type, picks a random storage path, and maps upload failures to
+field-prefixed error codes like `avatar_too_large` — shared by user and dog avatars), `jwt` (sign/parse
+access tokens). Every domain and platform package may import from `pkg/`, but `pkg/` never
 imports `internal/` — that's what keeps these packages generic.
 
 ## Domains
@@ -269,4 +272,5 @@ yet):
 export $(grep -v '^#' .env | xargs)   # or set PORT/DATABASE_URL/JWT_SECRET/JWT_TTL directly
 go run ./cmd/api
 psql "$DATABASE_URL" -f migrations/000001_create_users_table.up.sql   # until a migrate CLI/Makefile exists
+psql "$DATABASE_URL" -f migrations/000002_create_dogs_table.up.sql
 ```
