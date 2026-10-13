@@ -3,7 +3,7 @@
 -- purely to show the end-state schema this backend's numbered migrations build up to.
 --
 -- Deviations from db.dbml, per project decision:
---   * All enum columns (user_role, request_status, booking_status, payment_status)
+--   * All enum columns (user_role, booking_status, payment_status)
 --     are plain TEXT. Valid-value checks are enforced in the application, not the DB.
 --   * latitude/longitude are plain NUMERIC for now (PostGIS geometry types may replace
 --     these later).
@@ -16,6 +16,9 @@
 --     now(), since db.dbml gives them a default without explicitly marking [not null].
 --   * dogs: every profile column is NOT NULL, plus an avatar_path column (nullable =
 --     no avatar). size_kg is DECIMAL.
+--   * bookings: extra duration_minutes column - the dog's avg walk time, snapshotted
+--     at booking so slot-overlap checks keep a fixed end time even if the dog profile
+--     is edited later.
 
 CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -52,45 +55,59 @@ CREATE TABLE dogs (
 
 CREATE INDEX dogs_owner_active_idx ON dogs (owner_id) WHERE deleted_at IS NULL;
 
-CREATE TABLE booking_requests (
+CREATE TABLE bookings (
     id                     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    code                   TEXT NOT NULL UNIQUE,
+    code                   TEXT NOT NULL UNIQUE,         -- e.g. 'DOREMIFA', shown to both parties
     owner_id               BIGINT NOT NULL REFERENCES users (id),
     walker_id              BIGINT NOT NULL REFERENCES users (id),
     dog_id                 BIGINT NOT NULL REFERENCES dogs (id) ON DELETE RESTRICT,
-    status                 TEXT NOT NULL,
+    status                 TEXT NOT NULL,                -- booking_status values (checked in app)
     scheduled_at           TIMESTAMPTZ NOT NULL,
+    duration_minutes       INT NOT NULL,                 -- dog's avg walk time, snapshotted at booking
     address                TEXT NOT NULL,
     latitude               NUMERIC,
     longitude              NUMERIC,
     instructions           TEXT,
     total_price            NUMERIC NOT NULL,
+
+    -- request phase
     requested_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     payment_deadline_at    TIMESTAMPTZ NOT NULL,
-    paid_at                TIMESTAMPTZ,
-    acceptance_deadline_at TIMESTAMPTZ,
-    responded_at           TIMESTAMPTZ,
+    paid_at                TIMESTAMPTZ,                  -- NULL until paid; walker can't see the booking before
+    acceptance_deadline_at TIMESTAMPTZ,                  -- paid_at + acceptance window
+    responded_at           TIMESTAMPTZ,                  -- walker accepted or rejected
+
+    -- walk phase
+    start_code             TEXT,                         -- set on accept; walker enters it to start (ST06)
+    started_at             TIMESTAMPTZ,
+    ended_at               TIMESTAMPTZ,
+    cancelled_at           TIMESTAMPTZ,
+    cancellation_reason    TEXT,
+    is_late                BOOLEAN NOT NULL,
+
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE bookings (
-    id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    request_id          BIGINT NOT NULL UNIQUE REFERENCES booking_requests (id) ON DELETE CASCADE,
-    status              TEXT NOT NULL,
-    start_code          TEXT,
-    started_at          TIMESTAMPTZ,
-    ended_at            TIMESTAMPTZ,
-    cancelled_at        TIMESTAMPTZ,
-    cancellation_reason TEXT,
-    is_late             BOOLEAN NOT NULL,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+-- Slot-overlap checks: is this walker / this dog already held for a time range?
+CREATE INDEX bookings_walker_active_idx ON bookings (walker_id, scheduled_at)
+    WHERE status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress');
+CREATE INDEX bookings_dog_active_idx ON bookings (dog_id, scheduled_at)
+    WHERE status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress');
+
+-- Booking lists (owner: everything they booked, walker: what was sent to them), newest first.
+CREATE INDEX bookings_owner_idx ON bookings (owner_id, requested_at DESC);
+CREATE INDEX bookings_walker_idx ON bookings (walker_id, requested_at DESC);
+
+-- Expiry sweeps.
+CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)
+    WHERE status = 'awaiting_payment';
+CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_at)
+    WHERE status = 'pending';
 
 CREATE TABLE payments (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    request_id BIGINT NOT NULL UNIQUE REFERENCES booking_requests (id) ON DELETE CASCADE,
+    booking_id BIGINT NOT NULL UNIQUE REFERENCES bookings (id) ON DELETE CASCADE,
     method     TEXT NOT NULL,
     amount     NUMERIC NOT NULL,
     status     TEXT NOT NULL,
@@ -100,7 +117,7 @@ CREATE TABLE payments (
 
 CREATE TABLE messages (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    request_id BIGINT NOT NULL REFERENCES booking_requests (id) ON DELETE CASCADE,
+    booking_id BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
     sender_id  BIGINT NOT NULL REFERENCES users (id),
     body       TEXT,
     image_url  TEXT,
@@ -121,7 +138,7 @@ CREATE TABLE reviews (
 CREATE TABLE notifications (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id    BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    request_id BIGINT REFERENCES booking_requests (id) ON DELETE CASCADE,
+    booking_id BIGINT REFERENCES bookings (id) ON DELETE CASCADE,
     type       TEXT NOT NULL,
     message    TEXT NOT NULL,
     is_read    BOOLEAN NOT NULL,

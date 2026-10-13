@@ -1,0 +1,90 @@
+package booking
+
+import "time"
+
+// Status values for bookings.status. One row carries a walk from the owner
+// tapping "Book" to the walk ending:
+//
+//	awaiting_payment -> pending -> confirmed -> in_progress -> completed
+//
+// with the terminal exits payment_expired (unpaid in time), rejected (walker
+// declined), expired (walker didn't answer in time) and cancelled.
+const (
+	StatusAwaitingPayment = "awaiting_payment"
+	StatusPending         = "pending"
+	StatusConfirmed       = "confirmed"
+	StatusInProgress      = "in_progress"
+	StatusCompleted       = "completed"
+	StatusPaymentExpired  = "payment_expired"
+	StatusRejected        = "rejected"
+	StatusExpired         = "expired"
+	StatusCancelled       = "cancelled"
+)
+
+// Booking is a bookings row. Latitude/Longitude are nullable in the schema
+// but always set by Create, which requires a pickup point. The walk-phase
+// fields stay nil until the walker accepts (StartCode) or the walk starts.
+type Booking struct {
+	ID              int64     `db:"id"`
+	Code            string    `db:"code"`
+	OwnerID         int64     `db:"owner_id"`
+	WalkerID        int64     `db:"walker_id"`
+	DogID           int64     `db:"dog_id"`
+	Status          string    `db:"status"`
+	ScheduledAt     time.Time `db:"scheduled_at"`
+	DurationMinutes int       `db:"duration_minutes"`
+	Address         string    `db:"address"`
+	Latitude        float64   `db:"latitude"`
+	Longitude       float64   `db:"longitude"`
+	Instructions    *string   `db:"instructions"`
+	TotalPrice      float64   `db:"total_price"`
+
+	RequestedAt          time.Time  `db:"requested_at"`
+	PaymentDeadlineAt    time.Time  `db:"payment_deadline_at"`
+	PaidAt               *time.Time `db:"paid_at"`
+	AcceptanceDeadlineAt *time.Time `db:"acceptance_deadline_at"`
+	RespondedAt          *time.Time `db:"responded_at"`
+
+	StartCode          *string    `db:"start_code"`
+	StartedAt          *time.Time `db:"started_at"`
+	EndedAt            *time.Time `db:"ended_at"`
+	CancelledAt        *time.Time `db:"cancelled_at"`
+	CancellationReason *string    `db:"cancellation_reason"`
+	IsLate             bool       `db:"is_late"`
+
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+}
+
+type NewBooking struct {
+	Code              string
+	OwnerID           int64
+	WalkerID          int64
+	DogID             int64
+	Status            string
+	ScheduledAt       time.Time
+	DurationMinutes   int
+	Address           string
+	Latitude          float64
+	Longitude         float64
+	Instructions      *string
+	TotalPrice        float64
+	RequestedAt       time.Time
+	PaymentDeadlineAt time.Time
+	IsLate            bool
+}
+
+// Walker is the slice of a walker's users row a booking needs. The nullable
+// columns are nil for a walker who hasn't finished their profile.
+type Walker struct {
+	ID         int64    `db:"id"`
+	Latitude   *float64 `db:"latitude"`
+	Longitude  *float64 `db:"longitude"`
+	HourlyRate *float64 `db:"hourly_rate"`
+}
+
+// Slot is the time range a walk occupies, [Start, End).
+type Slot struct {
+	Start time.Time
+	End   time.Time
+}

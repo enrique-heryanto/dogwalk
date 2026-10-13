@@ -4,3 +4,7 @@ variables:
     value: http://localhost:8080
   - name: dog_id
     value: "1"
+  - name: walker_id
+    value: "2"
+  - name: booking_id
+    value: "1"

@@ -1,0 +1,67 @@
+info:
+  name: Pay Booking
+  type: http
+  seq: 4
+
+http:
+  url: "{{base_url}}/api/v1/bookings/{{booking_id}}/pay"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "method": "e_wallet"
+      }
+
+docs: |
+  # Pay Booking
+
+  Simulated payment (always succeeds). **Owner only.** Moves the booking
+  `awaiting_payment -> pending`, sets `paid_at`, starts the walker's 20-minute
+  acceptance window (`acceptance_deadline_at`) and notifies the walker.
+
+  - `method` - one of `credit_card`, `e_wallet`, `bank_transfer`.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "id": 1,
+      "code": "DOREMIFA",
+      "status": "pending",
+      "owner_id": 1,
+      "walker_id": 2,
+      "dog_id": 1,
+      "scheduled_at": "2026-10-14T09:00:00Z",
+      "duration_minutes": 45,
+      "address": "Jl. Sudirman 1",
+      "latitude": -6.21,
+      "longitude": 106.82,
+      "instructions": null,
+      "total_price": 37500,
+      "requested_at": "2026-10-13T10:00:00Z",
+      "payment_deadline_at": "2026-10-13T10:10:00Z",
+      "paid_at": "2026-10-13T10:05:00Z",
+      "acceptance_deadline_at": "2026-10-13T10:25:00Z",
+      "responded_at": null,
+      "start_code": null,
+      "started_at": null,
+      "ended_at": null,
+      "cancelled_at": null,
+      "cancellation_reason": null,
+      "is_late": false,
+      "created_at": "2026-10-13T10:00:00Z",
+      "updated_at": "2026-10-13T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `422 validation_failed`
+  - `404 booking_not_found`
+  - `409 booking_not_payable` - not `awaiting_payment` (already paid, cancelled, expired).
+  - `409 payment_window_expired` - past `payment_deadline_at`; book again.
+  - `401 unauthenticated`, `403 forbidden_role`

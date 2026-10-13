@@ -1,14 +1,15 @@
-// Package payment records simulated payments for booking requests.
+// Package payment records simulated payments for bookings.
 //
-// Table: payments. A row is created pending when the owner reaches the
-// payment screen; Pay marks it paid (which booking uses to flip the request
-// to pending), Fail marks it failed after the payment window, Refund marks it
-// refunded when the walker rejects or the acceptance window lapses.
+// Table: payments, one per booking. There are no routes: booking calls
+// Charge from its own POST /api/v1/bookings/:id/pay, inside the transaction
+// that moves the booking to pending, and the row is created there directly as
+// paid (the method is only known at that point). Refund marks it refunded
+// when the walker rejects, the acceptance window lapses, or the owner cancels
+// a paid booking. Both join the caller's transaction via postgres.Ext.
 //
-// The gateway is an interface with a simulated implementation so a real
-// provider can be added without changing booking.
+// The Gateway is an interface with a simulated implementation (every charge
+// and refund succeeds) so a real provider can be added without changing
+// booking.
 //
-// Routes: POST /api/v1/requests/:id/pay.
-//
-// Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
+// Files: model.go, repository.go, service.go, gateway.go.
 package payment

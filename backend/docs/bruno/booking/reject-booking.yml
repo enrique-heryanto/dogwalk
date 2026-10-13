@@ -1,0 +1,23 @@
+info:
+  name: Reject Booking
+  type: http
+  seq: 7
+
+http:
+  url: "{{base_url}}/api/v1/bookings/{{booking_id}}/reject"
+  method: POST
+
+docs: |
+  # Reject Booking
+
+  **Walker only.** `pending -> rejected`: the owner's payment is refunded and
+  the owner notified.
+
+  ## Success `200`
+  The booking, with `"status": "rejected"` and `responded_at` set.
+
+  ## Errors
+  - `404 booking_not_found`
+  - `409 booking_not_pending`
+  - `409 acceptance_window_expired`
+  - `401 unauthenticated`, `403 forbidden_role`

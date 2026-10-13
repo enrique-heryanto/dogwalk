@@ -104,11 +104,15 @@ domain, not here — this package is just the clock that triggers it.
 Wraps `sqlx` over the `pgx/v5` `stdlib` driver. `Connect` builds a `*sqlx.DB` from
 `DATABASE_URL`. The `sqlx.ExtContext` interface (`Exec`, `Query`, `QueryRow`, `Get`,
 `Select`) is satisfied by both `*sqlx.DB` and `*sqlx.Tx`, so a `repository.go` can run
-its queries either standalone or inside a transaction without caring which. `WithTx`
+its queries either standalone or inside a transaction without caring which. `TxManager.WithTx`
 wraps a function in a transaction and commits or rolls it back depending on whether
-the function returns an error — services call this when one use case has to touch
-more than one repository (accepting a request, for example, creates a booking row and
-updates the request row together). This is the only package, besides each domain's
+the function returns an error. The `*sqlx.Tx` travels in the `context`, and
+repositories run their queries through `postgres.Ext(ctx, db)` (the tx if there is
+one, else the pool), so one transaction can span another domain's repository without
+any sqlx type crossing a domain boundary. Services depend on it through their own
+`TxRunner` interface — services call this when one use case has to touch
+more than one repository (paying for a booking, for example, records the payment and
+moves the booking to pending together). This is the only package, besides each domain's
 own `repository.go`, allowed to import `sqlx`/`pgx`. Struct fields that get scanned
 need explicit `db:"column_name"` tags — sqlx's default mapper only lowercases the Go
 field name, it doesn't split `CamelCase` (`PasswordHash` needs `db:"password_hash"`).
@@ -153,7 +157,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `user` | users (profile) | ST13, ST14 |
 | `dog` | dogs | ST13 |
 | `matchmaking` | read-only: users, bookings, reviews | ST02 |
-| `booking` | booking_requests, bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
+| `booking` | bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
 | `payment` | payments | Should-have |
 | `chat` | messages | ST09, ST10 |
 | `review` | reviews | ST11, ST12 |
@@ -181,13 +185,13 @@ actual cross-domain wiring in this app:
 - `auth` doesn't have its own users table — it reads/writes credentials through a
   repository interface it declares, which `user`'s data satisfies.
 - `booking` is the hub of the graph. It declares four consumer-side interfaces:
-  `PaymentProcessor` (implemented by `payment`, to charge/refund a request),
-  `ReviewGate` (implemented by `review`, to block a new request until the user's
+  `PaymentProcessor` (implemented by `payment`, to charge/refund a booking),
+  `ReviewGate` (implemented by `review`, to block a new booking until the user's
   pending reviews are done), `Notifier` (implemented by `notification`, to fire
   lifecycle notifications), and `DogReader` (implemented by `dog`, to look up the
-  active dog on a request).
+  active dog on a booking).
 - `chat` declares a `ParticipantChecker` interface, implemented by `booking`, to check
-  that the sender is actually the owner or walker on that request before it lets a
+  that the sender is actually the owner or walker on that booking before it lets a
   message through.
 - `user` gets a user's aggregated rating from `review` through another
   consumer-declared interface, for public profiles.
@@ -273,4 +277,6 @@ export $(grep -v '^#' .env | xargs)   # or set PORT/DATABASE_URL/JWT_SECRET/JWT_
 go run ./cmd/api
 psql "$DATABASE_URL" -f migrations/000001_create_users_table.up.sql   # until a migrate CLI/Makefile exists
 psql "$DATABASE_URL" -f migrations/000002_create_dogs_table.up.sql
+psql "$DATABASE_URL" -f migrations/000003_create_bookings_table.up.sql
+psql "$DATABASE_URL" -f migrations/000004_create_payments_table.up.sql
 ```

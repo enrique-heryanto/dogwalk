@@ -1,0 +1,276 @@
+package booking
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+
+	"dogwalk/internal/platform/postgres"
+)
+
+var (
+	// ErrWalkerNotFound is returned when the id isn't a walker's.
+	ErrWalkerNotFound = errors.New("walker not found")
+	// ErrBookingNotFound is returned when no booking matches both the id and
+	// the caller's side of it - see partyFilter.
+	ErrBookingNotFound = errors.New("booking not found")
+	// ErrCodeTaken is returned when a generated booking code collides with an
+	// existing one; the caller retries with a fresh code.
+	ErrCodeTaken = errors.New("booking code taken")
+)
+
+const bookingColumns = `
+	id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+	address, latitude, longitude, instructions, total_price,
+	requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+	start_code, started_at, ended_at, cancelled_at, cancellation_reason, is_late,
+	created_at, updated_at
+`
+
+// Every query runs through postgres.Ext, so it joins the service's
+// transaction when there is one.
+type sqlxRepository struct {
+	db *sqlx.DB
+}
+
+func NewRepository(db *sqlx.DB) *sqlxRepository {
+	return &sqlxRepository{db: db}
+}
+
+func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
+	return postgres.Ext(ctx, r.db)
+}
+
+// LockWalker row-locks the walker until the surrounding transaction ends, so
+// concurrent bookings of the same walker run their availability check one
+// at a time. FOR NO KEY UPDATE rather than FOR UPDATE: it still conflicts
+// with itself, but not with the key-share lock that inserting a row
+// referencing this user (a message, another domain's FK) takes.
+func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker, error) {
+	const query = `
+		SELECT id, latitude, longitude, hourly_rate
+		FROM users
+		WHERE id = $1 AND role = 'walker'
+		FOR NO KEY UPDATE
+	`
+
+	var w Walker
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &w, query, walkerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Walker{}, ErrWalkerNotFound
+		}
+		return Walker{}, err
+	}
+
+	return w, nil
+}
+
+func (r *sqlxRepository) WalkerBusy(ctx context.Context, walkerID int64, slot Slot, now time.Time) (bool, error) {
+	return r.slotHeld(ctx, "walker_id", walkerID, slot, now)
+}
+
+func (r *sqlxRepository) DogBusy(ctx context.Context, dogID int64, slot Slot, now time.Time) (bool, error) {
+	return r.slotHeld(ctx, "dog_id", dogID, slot, now)
+}
+
+// slotHeld reports whether a live booking on column = id overlaps slot. A
+// booking is live while it's awaiting payment or awaiting the walker and
+// that window hasn't lapsed, and from confirmed until the walk is over. The
+// deadlines are compared against now rather than relying on the expiry
+// worker, so a lapsed hold frees the slot immediately.
+//
+// column is always one of the two literals above, never caller input.
+func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, slot Slot, now time.Time) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1 FROM bookings
+			WHERE ` + column + ` = $1
+			  AND status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress')
+			  AND scheduled_at < $3
+			  AND scheduled_at + make_interval(mins => duration_minutes) > $2
+			  AND (
+			        (status = 'awaiting_payment' AND payment_deadline_at > $4)
+			     OR (status = 'pending' AND acceptance_deadline_at > $4)
+			     OR status IN ('confirmed', 'in_progress')
+			  )
+		)
+	`
+
+	var held bool
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &held, query, id, slot.Start, slot.End, now); err != nil {
+		return false, err
+	}
+
+	return held, nil
+}
+
+// Create inserts the booking, or reports ErrCodeTaken on a code collision.
+// ON CONFLICT DO NOTHING rather than catching the unique violation: an error
+// would abort the surrounding transaction, while an empty RETURNING leaves
+// it usable for the retry.
+func (r *sqlxRepository) Create(ctx context.Context, n NewBooking) (Booking, error) {
+	const query = `
+		INSERT INTO bookings (
+			code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+			address, latitude, longitude, instructions, total_price, requested_at,
+			payment_deadline_at, is_late
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		ON CONFLICT (code) DO NOTHING
+		RETURNING id, created_at, updated_at
+	`
+
+	var row struct {
+		ID        int64     `db:"id"`
+		CreatedAt time.Time `db:"created_at"`
+		UpdatedAt time.Time `db:"updated_at"`
+	}
+	err := sqlx.GetContext(ctx, r.ext(ctx), &row, query,
+		n.Code, n.OwnerID, n.WalkerID, n.DogID, n.Status, n.ScheduledAt, n.DurationMinutes,
+		n.Address, n.Latitude, n.Longitude, n.Instructions, n.TotalPrice, n.RequestedAt,
+		n.PaymentDeadlineAt, n.IsLate,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Booking{}, ErrCodeTaken
+		}
+		return Booking{}, err
+	}
+
+	return Booking{
+		ID:                row.ID,
+		Code:              n.Code,
+		OwnerID:           n.OwnerID,
+		WalkerID:          n.WalkerID,
+		DogID:             n.DogID,
+		Status:            n.Status,
+		ScheduledAt:       n.ScheduledAt,
+		DurationMinutes:   n.DurationMinutes,
+		Address:           n.Address,
+		Latitude:          n.Latitude,
+		Longitude:         n.Longitude,
+		Instructions:      n.Instructions,
+		TotalPrice:        n.TotalPrice,
+		RequestedAt:       n.RequestedAt,
+		PaymentDeadlineAt: n.PaymentDeadlineAt,
+		IsLate:            n.IsLate,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
+	}, nil
+}
+
+// partyFilter scopes a booking lookup to the caller's side of it, with the
+// caller's id as placeholder $n. A walker only ever sees paid bookings: an
+// unpaid one is the owner's private draft, and stays invisible even after
+// it's cancelled or its payment window lapses.
+func partyFilter(p Party, n string) string {
+	if p == PartyWalker {
+		return "walker_id = $" + n + " AND paid_at IS NOT NULL"
+	}
+	return "owner_id = $" + n
+}
+
+func (r *sqlxRepository) Get(ctx context.Context, p Party, userID, id int64) (Booking, error) {
+	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 AND ` + partyFilter(p, "2")
+	return r.getOne(ctx, query, id, userID)
+}
+
+// GetForUpdate is Get plus a row lock held until the surrounding transaction
+// ends, so the status check and the transition that follows can't race
+// another transition (or the expiry sweep) on the same booking.
+func (r *sqlxRepository) GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error) {
+	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 AND ` + partyFilter(p, "2") + ` FOR UPDATE`
+	return r.getOne(ctx, query, id, userID)
+}
+
+func (r *sqlxRepository) getOne(ctx context.Context, query string, args ...any) (Booking, error) {
+	var b Booking
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &b, query, args...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Booking{}, ErrBookingNotFound
+		}
+		return Booking{}, err
+	}
+
+	return b, nil
+}
+
+func (r *sqlxRepository) List(ctx context.Context, p Party, userID int64) ([]Booking, error) {
+	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE ` + partyFilter(p, "1") + ` ORDER BY requested_at DESC, id DESC`
+
+	var bookings []Booking
+	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, userID); err != nil {
+		return nil, err
+	}
+
+	return bookings, nil
+}
+
+// UpdateState writes the lifecycle columns a transition changes. Everything
+// it sets is already on b, so only updated_at is read back.
+func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time, error) {
+	const query = `
+		UPDATE bookings
+		SET status = $2, paid_at = $3, acceptance_deadline_at = $4, responded_at = $5,
+		    start_code = $6, cancelled_at = $7, updated_at = now()
+		WHERE id = $1
+		RETURNING updated_at
+	`
+
+	var updatedAt time.Time
+	err := sqlx.GetContext(ctx, r.ext(ctx), &updatedAt, query,
+		b.ID, b.Status, b.PaidAt, b.AcceptanceDeadlineAt, b.RespondedAt,
+		b.StartCode, b.CancelledAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, ErrBookingNotFound
+		}
+		return time.Time{}, err
+	}
+
+	return updatedAt, nil
+}
+
+// ExpireUnpaid moves every booking whose payment window lapsed to
+// payment_expired. A Pay racing it holds the row lock and re-checks status,
+// and this UPDATE re-evaluates its WHERE once that lock is released, so a
+// booking is never both paid and expired.
+func (r *sqlxRepository) ExpireUnpaid(ctx context.Context, now time.Time) (int64, error) {
+	const query = `
+		UPDATE bookings
+		SET status = 'payment_expired', updated_at = now()
+		WHERE status = 'awaiting_payment' AND payment_deadline_at <= $1
+	`
+
+	res, err := r.ext(ctx).ExecContext(ctx, query, now)
+	if err != nil {
+		return 0, err
+	}
+
+	return res.RowsAffected()
+}
+
+// LockExpiredPending row-locks up to limit pending bookings whose acceptance
+// window lapsed. SKIP LOCKED leaves a row a walker is accepting right now to
+// that transaction, instead of waiting on it.
+func (r *sqlxRepository) LockExpiredPending(ctx context.Context, now time.Time, limit int) ([]Booking, error) {
+	const query = `
+		SELECT ` + bookingColumns + `
+		FROM bookings
+		WHERE status = 'pending' AND acceptance_deadline_at <= $1
+		ORDER BY acceptance_deadline_at
+		LIMIT $2
+		FOR UPDATE SKIP LOCKED
+	`
+
+	var bookings []Booking
+	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, now, limit); err != nil {
+		return nil, err
+	}
+
+	return bookings, nil
+}

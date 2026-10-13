@@ -1,0 +1,27 @@
+info:
+  name: Cancel Booking
+  type: http
+  seq: 5
+
+http:
+  url: "{{base_url}}/api/v1/bookings/{{booking_id}}/cancel"
+  method: POST
+
+docs: |
+  # Cancel Booking
+
+  **Owner only.** Withdraws a booking before the walker answers, setting
+  `cancelled_at`:
+  - `awaiting_payment` -> `cancelled`; the walker is released.
+  - `pending` -> `cancelled`; the payment is refunded and the walker notified.
+
+  Cancelling a `confirmed` booking needs the ST05 cancellation policy and
+  isn't supported yet.
+
+  ## Success `200`
+  The booking, with `"status": "cancelled"` and `cancelled_at` set.
+
+  ## Errors
+  - `404 booking_not_found`
+  - `409 booking_not_cancellable` - confirmed, or already rejected/expired/cancelled.
+  - `401 unauthenticated`, `403 forbidden_role`

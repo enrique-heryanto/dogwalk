@@ -1,0 +1,24 @@
+info:
+  name: List Bookings
+  type: http
+  seq: 2
+
+http:
+  url: "{{base_url}}/api/v1/bookings"
+  method: GET
+
+docs: |
+  # List Bookings
+
+  Newest first, in every status. Owners get every booking they made. Walkers
+  get bookings sent to them **that were paid** - an unpaid booking never
+  appears for the walker, even after it's cancelled or expires.
+
+  `start_code` is only ever filled in for the owner; the walker always gets
+  `null` (they prove they have the dog by entering the code, ST06).
+
+  ## Success `200`
+  `{"data": [ ...bookings ]}` - same shape as Get Booking; `[]` when empty.
+
+  ## Errors
+  - `401 unauthenticated`

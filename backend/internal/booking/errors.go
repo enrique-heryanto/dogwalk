@@ -1,0 +1,72 @@
+package booking
+
+import (
+	"errors"
+
+	"dogwalk/pkg/apperr"
+)
+
+func errUnauthenticated() *apperr.Error {
+	return apperr.Unauthorized("unauthenticated", "authentication required")
+}
+
+// errBookingNotFound covers a missing id, someone else's booking, and (for a
+// walker) a booking that was never paid, so the API never confirms that a
+// booking id exists to someone who can't see it.
+func errBookingNotFound() *apperr.Error {
+	return apperr.NotFound("booking_not_found", "booking not found")
+}
+
+func errWalkerNotFound() *apperr.Error {
+	return apperr.NotFound("walker_not_found", "walker not found")
+}
+
+func errInvalidSchedule(err error) *apperr.Error {
+	return apperr.Validation("invalid_schedule", err.Error())
+}
+
+func errPendingReview() *apperr.Error {
+	return apperr.Conflict("pending_review", "finish your pending review first")
+}
+
+func errWalkerOutOfRange() *apperr.Error {
+	return apperr.Conflict("walker_out_of_range", "this walker is too far from the pickup point")
+}
+
+func errWalkerUnavailable() *apperr.Error {
+	return apperr.Conflict("walker_unavailable", "this walker is no longer available for that time")
+}
+
+func errDogAlreadyBooked() *apperr.Error {
+	return apperr.Conflict("dog_already_booked", "this dog already has a walk booked at that time")
+}
+
+func errBookingNotPayable() *apperr.Error {
+	return apperr.Conflict("booking_not_payable", "this booking is not awaiting payment")
+}
+
+func errPaymentWindowExpired() *apperr.Error {
+	return apperr.Conflict("payment_window_expired", "the time to pay for this booking has passed")
+}
+
+func errBookingNotPending() *apperr.Error {
+	return apperr.Conflict("booking_not_pending", "this booking is not awaiting a response")
+}
+
+func errAcceptanceWindowExpired() *apperr.Error {
+	return apperr.Conflict("acceptance_window_expired", "the time to respond to this booking has passed")
+}
+
+func errBookingNotCancellable() *apperr.Error {
+	return apperr.Conflict("booking_not_cancellable", "this booking can no longer be cancelled")
+}
+
+// resolve passes an *apperr.Error from inside a transaction through as is,
+// and wraps anything else (a DB or commit failure) as an internal error with
+// the given code.
+func resolve(err error, code, message string) error {
+	if appErr, ok := errors.AsType[*apperr.Error](err); ok {
+		return appErr
+	}
+	return apperr.Internal(code, message, err)
+}

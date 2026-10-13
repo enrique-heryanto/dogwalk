@@ -1,0 +1,86 @@
+info:
+  name: Create Booking
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/bookings"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "walker_id": {{walker_id}},
+        "dog_id": {{dog_id}},
+        "scheduled_at": "2026-10-14T09:00:00Z",
+        "address": "Jl. Sudirman 1",
+        "latitude": -6.21,
+        "longitude": 106.82,
+        "instructions": "Ring the bell twice."
+      }
+
+docs: |
+  # Create Booking
+
+  The owner tapping "Book" on a walker from the matchmaking list. **Owner only.**
+
+  Creates the booking as `awaiting_payment`, which holds the walker's slot for
+  10 minutes (`payment_deadline_at`). The walker is not notified and cannot
+  see it until it's paid. Price (`hourly_rate` x walk length), walk length
+  (the dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes`) and
+  deadlines are all computed server-side.
+
+  - `walker_id`, `dog_id` - required; the dog must be the caller's, active.
+  - `scheduled_at` - RFC 3339; on a :00/:30 boundary, at least 30 minutes
+    from now, at most 7 days ahead.
+  - `address`, `latitude`, `longitude` - pickup point, required. The walker
+    must be within 10 km of it.
+  - `instructions` - optional, max 2000 chars.
+
+  ## Success `201`
+  ```json
+  {
+    "data": {
+      "id": 1,
+      "code": "DOREMIFA",
+      "status": "awaiting_payment",
+      "owner_id": 1,
+      "walker_id": 2,
+      "dog_id": 1,
+      "scheduled_at": "2026-10-14T09:00:00Z",
+      "duration_minutes": 45,
+      "address": "Jl. Sudirman 1",
+      "latitude": -6.21,
+      "longitude": 106.82,
+      "instructions": null,
+      "total_price": 37500,
+      "requested_at": "2026-10-13T10:00:00Z",
+      "payment_deadline_at": "2026-10-13T10:10:00Z",
+      "paid_at": null,
+      "acceptance_deadline_at": null,
+      "responded_at": null,
+      "start_code": null,
+      "started_at": null,
+      "ended_at": null,
+      "cancelled_at": null,
+      "cancellation_reason": null,
+      "is_late": false,
+      "created_at": "2026-10-13T10:00:00Z",
+      "updated_at": "2026-10-13T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `400 malformed_request`, `422 validation_failed`
+  - `422 invalid_schedule` - misaligned, too soon, or more than 7 days ahead.
+  - `404 dog_not_found`, `404 walker_not_found`
+  - `409 walker_out_of_range` - walker is more than 10 km from the pickup point.
+  - `409 walker_unavailable` - an overlapping booking already holds this
+    walker (someone booked them since the list loaded). Go back to the list.
+  - `409 dog_already_booked` - this dog already has an overlapping walk.
+  - `409 pending_review` - the owner owes a post-walk review.
+  - `401 unauthenticated`, `403 forbidden_role`

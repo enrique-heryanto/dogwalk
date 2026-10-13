@@ -1,0 +1,52 @@
+info:
+  name: Get Booking
+  type: http
+  seq: 3
+
+http:
+  url: "{{base_url}}/api/v1/bookings/{{booking_id}}"
+  method: GET
+
+docs: |
+  # Get Booking
+
+  Visible to the booking's owner, or to its walker once it's paid.
+  `start_code` is `null` for the walker.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "id": 1,
+      "code": "DOREMIFA",
+      "status": "confirmed",
+      "owner_id": 1,
+      "walker_id": 2,
+      "dog_id": 1,
+      "scheduled_at": "2026-10-14T09:00:00Z",
+      "duration_minutes": 45,
+      "address": "Jl. Sudirman 1",
+      "latitude": -6.21,
+      "longitude": 106.82,
+      "instructions": null,
+      "total_price": 37500,
+      "requested_at": "2026-10-13T10:00:00Z",
+      "payment_deadline_at": "2026-10-13T10:10:00Z",
+      "paid_at": "2026-10-13T10:05:00Z",
+      "acceptance_deadline_at": "2026-10-13T10:25:00Z",
+      "responded_at": "2026-10-13T10:15:00Z",
+      "start_code": "482913",
+      "started_at": null,
+      "ended_at": null,
+      "cancelled_at": null,
+      "cancellation_reason": null,
+      "is_late": false,
+      "created_at": "2026-10-13T10:00:00Z",
+      "updated_at": "2026-10-13T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `404 booking_not_found` - missing, not yours, or (for a walker) unpaid.
+  - `401 unauthenticated`

@@ -8,6 +8,8 @@ Naming: `NNNNNN_short_name.up.sql` / `NNNNNN_short_name.down.sql`, six-digit zer
 |---|---|
 | `000001_create_users_table` | `users` |
 | `000002_create_dogs_table` | `dogs` (+ partial index on active dogs per owner) |
+| `000003_create_bookings_table` | `bookings` (+ slot-overlap, list and expiry-sweep indexes) |
+| `000004_create_payments_table` | `payments` |
 
 `full_schema_reference.sql` is a reference-only dump of the end-state schema from
 `documentation/db.dbml` (not `NNNNNN`-named, so golang-migrate ignores it). It lists

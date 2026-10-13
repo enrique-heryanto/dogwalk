@@ -181,3 +181,16 @@ func (s *Service) deleteAvatarFile(ctx context.Context, relPath *string) {
 		log.Printf("dog avatar cleanup failed for %q: %v", *relPath, err)
 	}
 }
+
+// WalkDuration reports how long a walk takes for one of the owner's active
+// dogs, for booking and matchmaking. It returns a plain int rather than a
+// Dog so those domains can declare an interface for it without importing
+// this package.
+func (s *Service) WalkDuration(ctx context.Context, ownerID, dogID int64) (int, error) {
+	d, err := s.Get(ctx, ownerID, dogID)
+	if err != nil {
+		return 0, err
+	}
+
+	return d.AvgWalkTimeMinutes, nil
+}

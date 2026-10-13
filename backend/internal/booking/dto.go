@@ -1,0 +1,99 @@
+package booking
+
+import "time"
+
+// CreateBookingRequest is the body for POST /bookings: the owner tapping
+// "Book" on a walker from the matchmaking list. Price, walk length and
+// deadlines are never client-supplied - the server derives them.
+type CreateBookingRequest struct {
+	WalkerID     int64     `json:"walker_id" binding:"required,gt=0"`
+	DogID        int64     `json:"dog_id" binding:"required,gt=0"`
+	ScheduledAt  time.Time `json:"scheduled_at" binding:"required"`
+	Address      string    `json:"address" binding:"required,max=500"`
+	Latitude     *float64  `json:"latitude" binding:"required,min=-90,max=90"`
+	Longitude    *float64  `json:"longitude" binding:"required,min=-180,max=180"`
+	Instructions *string   `json:"instructions" binding:"omitempty,max=2000"`
+}
+
+// PayRequest is the body for POST /bookings/:id/pay.
+type PayRequest struct {
+	Method string `json:"method" binding:"required,oneof=credit_card e_wallet bank_transfer"`
+}
+
+type BookingResponse struct {
+	ID                   int64      `json:"id"`
+	Code                 string     `json:"code"`
+	Status               string     `json:"status"`
+	OwnerID              int64      `json:"owner_id"`
+	WalkerID             int64      `json:"walker_id"`
+	DogID                int64      `json:"dog_id"`
+	ScheduledAt          time.Time  `json:"scheduled_at"`
+	DurationMinutes      int        `json:"duration_minutes"`
+	Address              string     `json:"address"`
+	Latitude             float64    `json:"latitude"`
+	Longitude            float64    `json:"longitude"`
+	Instructions         *string    `json:"instructions"`
+	TotalPrice           float64    `json:"total_price"`
+	RequestedAt          time.Time  `json:"requested_at"`
+	PaymentDeadlineAt    time.Time  `json:"payment_deadline_at"`
+	PaidAt               *time.Time `json:"paid_at"`
+	AcceptanceDeadlineAt *time.Time `json:"acceptance_deadline_at"`
+	RespondedAt          *time.Time `json:"responded_at"`
+	StartCode            *string    `json:"start_code"`
+	StartedAt            *time.Time `json:"started_at"`
+	EndedAt              *time.Time `json:"ended_at"`
+	CancelledAt          *time.Time `json:"cancelled_at"`
+	CancellationReason   *string    `json:"cancellation_reason"`
+	IsLate               bool       `json:"is_late"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+}
+
+// newBookingResponse maps a booking for one side of it. The start code is
+// the owner's to hand over at pickup - the walker proves they have the dog by
+// entering it (ST06) - so it's always null for the walker.
+func newBookingResponse(b Booking, p Party) BookingResponse {
+	res := BookingResponse{
+		ID:                   b.ID,
+		Code:                 b.Code,
+		Status:               b.Status,
+		OwnerID:              b.OwnerID,
+		WalkerID:             b.WalkerID,
+		DogID:                b.DogID,
+		ScheduledAt:          b.ScheduledAt,
+		DurationMinutes:      b.DurationMinutes,
+		Address:              b.Address,
+		Latitude:             b.Latitude,
+		Longitude:            b.Longitude,
+		Instructions:         b.Instructions,
+		TotalPrice:           b.TotalPrice,
+		RequestedAt:          b.RequestedAt,
+		PaymentDeadlineAt:    b.PaymentDeadlineAt,
+		PaidAt:               b.PaidAt,
+		AcceptanceDeadlineAt: b.AcceptanceDeadlineAt,
+		RespondedAt:          b.RespondedAt,
+		StartedAt:            b.StartedAt,
+		EndedAt:              b.EndedAt,
+		CancelledAt:          b.CancelledAt,
+		CancellationReason:   b.CancellationReason,
+		IsLate:               b.IsLate,
+		CreatedAt:            b.CreatedAt,
+		UpdatedAt:            b.UpdatedAt,
+	}
+
+	if p == PartyOwner {
+		res.StartCode = b.StartCode
+	}
+
+	return res
+}
+
+// newBookingListResponse always returns a non-nil slice so an empty list is
+// `"data": []`, not `"data": null`.
+func newBookingListResponse(bookings []Booking, p Party) []BookingResponse {
+	res := make([]BookingResponse, 0, len(bookings))
+	for _, b := range bookings {
+		res = append(res, newBookingResponse(b, p))
+	}
+	return res
+}

@@ -1,29 +1,47 @@
-// Package booking is the core context: booking requests and bookings
-// (ST01, ST03-ST08, ST17, ST18).
+// Package booking is the core context: one booking per walk, from the owner
+// tapping "Book" to the walk ending (ST01, ST03-ST08, ST17, ST18).
 //
-// Tables: booking_requests, bookings, walker_penalties.
+// Tables: bookings, walker_penalties.
 //
-// A Request is the owner's ask to one walker. It is created awaiting_payment,
-// becomes pending once paid (acceptance_deadline_at = paid_at + 20m), and on
-// acceptance a Booking row is created. Rejection or a missed window sets
-// rejected/expired and triggers a refund. A Booking moves
-// confirmed -> in_progress (start_code verified, ST06) -> completed (ST07),
-// or cancelled (ST05). Late detection (ST08) sets is_late and records a
-// walker_penalty. State transitions are enforced in service.go, nowhere else.
+// A Booking is the owner's ask to one walker and, once accepted, the walk
+// itself - a single row with a single status:
+//
+//	awaiting_payment -> pending -> confirmed -> in_progress -> completed
+//
+// It is created awaiting_payment and becomes pending once paid
+// (acceptance_deadline_at = paid_at + 20m). The walker accepting moves it to
+// confirmed and issues the start code; rejection or a missed window sets
+// rejected/expired and triggers a refund, and an unpaid one lapses to
+// payment_expired. Confirmed moves to in_progress (start_code verified, ST06)
+// -> completed (ST07), or cancelled (ST05). Late detection (ST08) sets
+// is_late and records a walker_penalty. State transitions are enforced in
+// service.go, nowhere else.
 //
 // Consumer-declared interfaces, wired by internal/app:
 //
-//	PaymentProcessor  charge / refund a request            (payment)
-//	ReviewGate        HasPendingReview(userID) blocks new requests/acceptance (review)
+//	PaymentProcessor  charge / refund a booking            (payment)
+//	ReviewGate        HasPendingReview(userID) blocks booking/accepting (review)
 //	Notifier          booking lifecycle notifications      (notification)
-//	DogReader         active dog lookup                    (dog)
+//	DogReader         active dog's walk length             (dog)
+//	TxRunner          one transaction across repositories  (platform/postgres)
 //
-// Worker entry points: ExpireUnpaid, ExpirePending, MarkLate, PurgeDeadRequests.
+// Worker entry points: ExpireUnpaid, ExpirePending (built); MarkLate,
+// PurgeDeadBookings (not yet).
 //
-// Routes: POST /api/v1/requests, GET /api/v1/requests (incoming for walkers,
-// outgoing for owners), POST /api/v1/requests/:id/{accept,reject,cancel},
-// GET /api/v1/bookings, POST /api/v1/bookings/:id/{start,end,cancel},
-// GET /api/v1/history.
+// Double-booking: the hold on a walker's slot is the booking's status
+// (awaiting_payment / pending inside their deadline, or confirmed /
+// in_progress). Creating a booking row-locks the walker for the length of
+// that transaction only, so two simultaneous bookings can't both see the slot
+// as free.
+//
+// Routes: POST /api/v1/bookings (owner), GET /api/v1/bookings and
+// GET /api/v1/bookings/:id (owners see what they booked, walkers what was
+// sent to them once paid; start_code is only ever shown to the owner),
+// POST /api/v1/bookings/:id/{pay,cancel} (owner),
+// POST /api/v1/bookings/:id/{accept,reject} (walker). Booking owns /pay
+// because it drives the state change; payment only records the charge.
+// Not built yet: POST /api/v1/bookings/:id/{start,end}, cancelling a
+// confirmed booking (ST05), GET /api/v1/history.
 //
 // Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
 package booking
