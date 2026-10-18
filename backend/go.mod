@@ -9,6 +9,7 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/joho/godotenv v1.5.1
+	github.com/stripe/stripe-go/v86 v86.4.2
 	golang.org/x/crypto v0.48.0
 )
 

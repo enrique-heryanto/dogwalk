@@ -1,0 +1,64 @@
+info:
+  name: Stripe Webhook
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/webhooks/payments/stripe"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+    - name: Stripe-Signature
+      value: t=0,v1=replace-with-a-real-signature
+  body:
+    type: json
+    data: |
+      {
+        "type": "checkout.session.completed",
+        "data": {
+          "object": {
+            "id": "cs_replace_with_checkout_ref",
+            "payment_status": "paid"
+          }
+        }
+      }
+
+docs: |
+  # Stripe Webhook
+
+  Called by Stripe (or the local emulator), **not** by the app. No auth
+  cookie - the `Stripe-Signature` header (HMAC-SHA256 over
+  `<timestamp>.<raw body>` with `STRIPE_WEBHOOK_SECRET`) proves it came from
+  Stripe. The example below has a placeholder signature, so sending it as-is
+  returns `400 invalid_signature`, which is the point: only signed events
+  are accepted.
+
+  To send a valid one by hand:
+  ```sh
+  BODY='{"type":"checkout.session.completed","data":{"object":{"id":"cs_...","payment_status":"paid"}}}'
+  T=$(date +%s)
+  SIG=$(printf '%s' "$T.$BODY" | openssl dgst -sha256 -hmac whsec_local_dev | awk '{print $2}')
+  curl -X POST localhost:8080/api/v1/webhooks/payments/stripe \
+    -H "Stripe-Signature: t=$T,v1=$SIG" --data-raw "$BODY"
+  ```
+
+  Handled events:
+  - `checkout.session.completed` with `payment_status: paid`, and
+    `checkout.session.async_payment_succeeded` - confirms the payment: the
+    booking moves to `pending`, or the payment is refunded if the booking was
+    already closed (cancelled, or the payment window + 2 min grace passed).
+  - `checkout.session.expired` - the attempt is marked `expired`.
+  - Anything else is acknowledged and ignored.
+
+  Repeats are harmless - a payment is only confirmed once.
+
+  ## Success `200`
+  `{"data": {"received": true}}` - also for events about unknown checkouts,
+  so the provider stops retrying them.
+
+  ## Errors
+  - `400 invalid_signature` - missing or wrong `Stripe-Signature`.
+  - `400 malformed_webhook`, `400 webhook_too_large` (over 64 KiB)
+  - `404 payment_provider_not_found` - `/webhooks/payments/:provider` isn't configured.
+  - `5xx` - processing failed; the provider retries later.

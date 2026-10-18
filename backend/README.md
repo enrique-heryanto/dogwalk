@@ -23,21 +23,23 @@ migrations/      SQL migrations (golang-migrate)
 
 ### `cmd/api` and `cmd/worker`
 
-These are the two things that actually get run (`go run ./cmd/api`, `go run ./cmd/api`).
+These are the two things that actually get run (`go run ./cmd/api`, `go run ./cmd/worker`).
 Both are thin: they do nothing except call, in order, `config.Load` -> `postgres.Connect` ->
-`app.Wire` (or `app.WireServices`) -> start something.
+`app.Wire` (or `app.WireServices` + `app.Jobs`) -> start something.
 
 - `cmd/api` starts the Gin server and the WebSocket hub. It handles requests only — it
   never runs the scheduled jobs (`internal/worker`), so you can run several copies of
   `cmd/api` behind a load balancer without a job firing twice.
 - `cmd/worker` builds the exact same domain services as `cmd/api` (via `app.WireServices`,
-  which skips HTTP handlers and the hub) and runs the jobs registered in `internal/worker`
-  on a timer. Exactly one instance of this process should run.
+  which skips HTTP handlers and the hub) and runs the jobs `app.Jobs` lists, on a timer
+  (`internal/worker`). Exactly one instance of this process should run. Today that's the
+  two booking expiry jobs: unpaid bookings past their payment window (closes the checkout)
+  and paid bookings the walker didn't answer in time (refunds).
 
 ### `internal/config`
 
 Reads environment variables (`PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_TTL`,
-`CORS_ORIGINS`, `UPLOAD_DIR`) into one typed `Config` struct, failing fast if something
+`CORS_ORIGINS`, `UPLOAD_DIR`, `FRONTEND_URL`, `STRIPE_*`) into one typed `Config` struct, failing fast if something
 required is missing. Nothing outside `cmd/` and `internal/app` is allowed to call
 `os.Getenv` directly — every other package receives config values as arguments instead
 of reading the environment itself.
@@ -111,7 +113,7 @@ repositories run their queries through `postgres.Ext(ctx, db)` (the tx if there 
 one, else the pool), so one transaction can span another domain's repository without
 any sqlx type crossing a domain boundary. Services depend on it through their own
 `TxRunner` interface — services call this when one use case has to touch
-more than one repository (paying for a booking, for example, records the payment and
+more than one repository (confirming a payment, for example, marks the payment paid and
 moves the booking to pending together). This is the only package, besides each domain's
 own `repository.go`, allowed to import `sqlx`/`pgx`. Struct fields that get scanned
 need explicit `db:"column_name"` tags — sqlx's default mapper only lowercases the Go
@@ -185,11 +187,16 @@ actual cross-domain wiring in this app:
 - `auth` doesn't have its own users table — it reads/writes credentials through a
   repository interface it declares, which `user`'s data satisfies.
 - `booking` is the hub of the graph. It declares four consumer-side interfaces:
-  `PaymentProcessor` (implemented by `payment`, to charge/refund a booking),
+  `PaymentProcessor` (implemented by `payment`, to start a checkout, record a confirmed
+  payment, refund, or close a checkout),
   `ReviewGate` (implemented by `review`, to block a new booking until the user's
   pending reviews are done), `Notifier` (implemented by `notification`, to fire
   lifecycle notifications), and `DogReader` (implemented by `dog`, to look up the
   active dog on a booking).
+- `payment`'s webhook handler declares a `PaymentConfirmer` interface, implemented by
+  `booking`, to hand a provider-confirmed payment to the booking it pays for. The
+  handler (not `payment.Service`) holds it, so the two services don't depend on each
+  other in a cycle.
 - `chat` declares a `ParticipantChecker` interface, implemented by `booking`, to check
   that the sender is actually the owner or walker on that booking before it lets a
   message through.
@@ -269,14 +276,46 @@ make run-api     # :8080
 make run-worker
 ```
 
-`cmd/api` is real today and can be run without the `Makefile` (which doesn't exist
-yet):
+`cmd/api` and `cmd/worker` are real today and can be run without the `Makefile`
+(which doesn't exist yet). Payments need the local Stripe emulator running too; the
+`.env.example` values point at it.
 
 ```
-export $(grep -v '^#' .env | xargs)   # or set PORT/DATABASE_URL/JWT_SECRET/JWT_TTL directly
-go run ./cmd/api
+export $(grep -v '^#' .env | xargs)   # or set the variables directly
 psql "$DATABASE_URL" -f migrations/000001_create_users_table.up.sql   # until a migrate CLI/Makefile exists
 psql "$DATABASE_URL" -f migrations/000002_create_dogs_table.up.sql
 psql "$DATABASE_URL" -f migrations/000003_create_bookings_table.up.sql
 psql "$DATABASE_URL" -f migrations/000004_create_payments_table.up.sql
+
+npx emulate --service stripe --port 4000 --seed dev/emulate.config.yaml   # Stripe emulator
+go run ./cmd/api
+go run ./cmd/worker
 ```
+
+## Payments
+
+`POST /api/v1/bookings` returns a hosted `checkout_url` alongside the new booking (`null`
+if opening it failed), and `POST /api/v1/bookings/:id/pay` returns it again to resume or
+retry. The booking only moves to `pending` when the provider's signed webhook
+(`POST /api/v1/webhooks/payments/stripe`) confirms the payment. Never treat the redirect
+back to the frontend as proof of payment.
+
+- **Locally** the provider is [Vercel Labs `emulate`](https://github.com/vercel-labs/emulate):
+  a stateful Stripe fake with a hosted checkout page that delivers signed webhooks to the
+  URL in `dev/emulate.config.yaml`. To pay without a browser,
+  `curl -X POST <checkout_url>/complete`. It has no refunds API, hence
+  `STRIPE_SIMULATE_REFUNDS=true`. Pass `--port 4000`: it otherwise honors `PORT`.
+- **Real Stripe test mode**: unset `STRIPE_API_BASE`, set a `sk_test_` key, create a
+  product and put its id in `STRIPE_PRODUCT_ID`, set `STRIPE_SIMULATE_REFUNDS=false`,
+  and forward webhooks with `stripe listen --forward-to localhost:8080/api/v1/webhooks/payments/stripe`
+  (it prints the `whsec_` secret for `STRIPE_WEBHOOK_SECRET`).
+- **Another provider** (Midtrans, Xendit) is one more `payment.Provider` implementation
+  passed to `payment.NewService` in `internal/app`; booking doesn't change. Its webhook
+  is `/api/v1/webhooks/payments/<Name()>` with no new route.
+- **Webhook routes are namespaced by domain**: `/api/v1/webhooks/<domain>/:provider`,
+  registered by that domain's own handler on the unauthenticated group. Payment owns
+  `/webhooks/payments/*` only, so another domain's webhooks (e.g.
+  `/webhooks/notifications/:provider`) never reach it, even from the same provider.
+- Money is whole rupiah in `int64` everywhere (`total_price`, `payments.amount`); the
+  Stripe provider multiplies by 100 at its boundary because Stripe treats IDR as a
+  two-decimal currency. Every walk costs a flat `walkPrice` (Rp 50.000) for now.

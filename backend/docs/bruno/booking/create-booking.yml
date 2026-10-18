@@ -29,9 +29,15 @@ docs: |
 
   Creates the booking as `awaiting_payment`, which holds the walker's slot for
   10 minutes (`payment_deadline_at`). The walker is not notified and cannot
-  see it until it's paid. Price (`hourly_rate` x walk length), walk length
-  (the dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes`) and
-  deadlines are all computed server-side.
+  see it until it's paid. Price (a flat Rp 50.000 for now, whole rupiah),
+  walk length (the dog's `avg_walk_time_minutes`, snapshotted as
+  `duration_minutes`) and deadlines are all computed server-side.
+
+  It also opens the checkout and returns its `checkout_url` - send the owner
+  there straight away (same as Pay Booking's response, but `201`). If the
+  provider call fails, the booking is still created and `checkout_url` is
+  `null`: show "Retry payment", which calls Pay Booking. Pay Booking is also
+  how the owner resumes payment later (it returns the same URL while open).
 
   - `walker_id`, `dog_id` - required; the dog must be the caller's, active.
   - `scheduled_at` - RFC 3339; on a :00/:30 boundary, at least 30 minutes
@@ -44,32 +50,35 @@ docs: |
   ```json
   {
     "data": {
-      "id": 1,
-      "code": "DOREMIFA",
-      "status": "awaiting_payment",
-      "owner_id": 1,
-      "walker_id": 2,
-      "dog_id": 1,
-      "scheduled_at": "2026-10-14T09:00:00Z",
-      "duration_minutes": 45,
-      "address": "Jl. Sudirman 1",
-      "latitude": -6.21,
-      "longitude": 106.82,
-      "instructions": null,
-      "total_price": 37500,
-      "requested_at": "2026-10-13T10:00:00Z",
-      "payment_deadline_at": "2026-10-13T10:10:00Z",
-      "paid_at": null,
-      "acceptance_deadline_at": null,
-      "responded_at": null,
-      "start_code": null,
-      "started_at": null,
-      "ended_at": null,
-      "cancelled_at": null,
-      "cancellation_reason": null,
-      "is_late": false,
-      "created_at": "2026-10-13T10:00:00Z",
-      "updated_at": "2026-10-13T10:00:00Z"
+      "checkout_url": "http://localhost:4000/checkout/cs_mqLYJf_OxyIDMYuN",
+      "booking": {
+        "id": 1,
+        "code": "DOREMIFA",
+        "status": "awaiting_payment",
+        "owner_id": 1,
+        "walker_id": 2,
+        "dog_id": 1,
+        "scheduled_at": "2026-10-14T09:00:00Z",
+        "duration_minutes": 45,
+        "address": "Jl. Sudirman 1",
+        "latitude": -6.21,
+        "longitude": 106.82,
+        "instructions": null,
+        "total_price": 50000,
+        "requested_at": "2026-10-13T10:00:00Z",
+        "payment_deadline_at": "2026-10-13T10:10:00Z",
+        "paid_at": null,
+        "acceptance_deadline_at": null,
+        "responded_at": null,
+        "start_code": null,
+        "started_at": null,
+        "ended_at": null,
+        "cancelled_at": null,
+        "cancellation_reason": null,
+        "is_late": false,
+        "created_at": "2026-10-13T10:00:00Z",
+        "updated_at": "2026-10-13T10:00:00Z"
+      }
     }
   }
   ```

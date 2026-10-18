@@ -11,8 +11,8 @@ import (
 )
 
 type BookingService interface {
-	Create(ctx context.Context, params CreateParams) (Booking, error)
-	Pay(ctx context.Context, params PayParams) (Booking, error)
+	Create(ctx context.Context, params CreateParams) (Booking, string, error)
+	Pay(ctx context.Context, ownerID, bookingID int64) (Booking, string, error)
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
@@ -58,7 +58,7 @@ func (h *Handler) Create(c *gin.Context) {
 	}
 
 	// Binding succeeded, so the required pointers are non-nil.
-	b, err := h.service.Create(c.Request.Context(), CreateParams{
+	b, checkoutURL, err := h.service.Create(c.Request.Context(), CreateParams{
 		OwnerID:      ownerID,
 		WalkerID:     req.WalkerID,
 		DogID:        req.DogID,
@@ -73,7 +73,11 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
-	httpx.Created(c, newBookingResponse(b, PartyOwner))
+	res := CreateBookingResponse{Booking: newBookingResponse(b, PartyOwner)}
+	if checkoutURL != "" {
+		res.CheckoutURL = &checkoutURL
+	}
+	httpx.Created(c, res)
 }
 
 func (h *Handler) List(c *gin.Context) {
@@ -115,23 +119,16 @@ func (h *Handler) Pay(c *gin.Context) {
 		return
 	}
 
-	var req PayRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.Error(c, httpx.ResolveBindError(req, err))
-		return
-	}
-
-	b, err := h.service.Pay(c.Request.Context(), PayParams{
-		OwnerID:   ownerID,
-		BookingID: bookingID,
-		Method:    req.Method,
-	})
+	b, checkoutURL, err := h.service.Pay(c.Request.Context(), ownerID, bookingID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 
-	httpx.OK(c, newBookingResponse(b, PartyOwner))
+	httpx.OK(c, PayResponse{
+		CheckoutURL: checkoutURL,
+		Booking:     newBookingResponse(b, PartyOwner),
+	})
 }
 
 func (h *Handler) Cancel(c *gin.Context) {

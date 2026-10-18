@@ -15,7 +15,7 @@ CREATE TABLE bookings (
     latitude               NUMERIC,
     longitude              NUMERIC,
     instructions           TEXT,
-    total_price            NUMERIC NOT NULL,
+    total_price            BIGINT NOT NULL,              -- whole rupiah
 
     -- request phase
     requested_at           TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -21,9 +21,10 @@ const (
 	StatusCancelled       = "cancelled"
 )
 
-// Booking is a bookings row. Latitude/Longitude are nullable in the schema
-// but always set by Create, which requires a pickup point. The walk-phase
-// fields stay nil until the walker accepts (StartCode) or the walk starts.
+// Booking is a bookings row. TotalPrice is in whole rupiah. Latitude and
+// Longitude are nullable in the schema but always set by Create, which
+// requires a pickup point. The walk-phase fields stay nil until the walker
+// accepts (StartCode) or the walk starts.
 type Booking struct {
 	ID              int64     `db:"id"`
 	Code            string    `db:"code"`
@@ -37,7 +38,7 @@ type Booking struct {
 	Latitude        float64   `db:"latitude"`
 	Longitude       float64   `db:"longitude"`
 	Instructions    *string   `db:"instructions"`
-	TotalPrice      float64   `db:"total_price"`
+	TotalPrice      int64     `db:"total_price"`
 
 	RequestedAt          time.Time  `db:"requested_at"`
 	PaymentDeadlineAt    time.Time  `db:"payment_deadline_at"`
@@ -68,23 +69,30 @@ type NewBooking struct {
 	Latitude          float64
 	Longitude         float64
 	Instructions      *string
-	TotalPrice        float64
+	TotalPrice        int64
 	RequestedAt       time.Time
 	PaymentDeadlineAt time.Time
 	IsLate            bool
 }
 
-// Walker is the slice of a walker's users row a booking needs. The nullable
-// columns are nil for a walker who hasn't finished their profile.
+// Walker is the slice of a walker's users row a booking needs. The location
+// is nil for a walker who hasn't finished their profile.
 type Walker struct {
-	ID         int64    `db:"id"`
-	Latitude   *float64 `db:"latitude"`
-	Longitude  *float64 `db:"longitude"`
-	HourlyRate *float64 `db:"hourly_rate"`
+	ID        int64    `db:"id"`
+	Latitude  *float64 `db:"latitude"`
+	Longitude *float64 `db:"longitude"`
 }
 
 // Slot is the time range a walk occupies, [Start, End).
 type Slot struct {
 	Start time.Time
 	End   time.Time
+}
+
+// HoldCutoffs decide which unfinished bookings still hold their slot: a
+// pending one while acceptance_deadline_at is after Pending, an unpaid one
+// while payment_deadline_at is after Unpaid.
+type HoldCutoffs struct {
+	Pending time.Time
+	Unpaid  time.Time
 }

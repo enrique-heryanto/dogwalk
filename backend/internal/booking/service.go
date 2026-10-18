@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"math"
+	"log"
 	"math/big"
 	"time"
 
@@ -16,8 +16,18 @@ import (
 )
 
 const (
+	// walkPrice is what every walk costs, in whole rupiah. It's flat until
+	// pricing (walker rate, walk length) is designed.
+	walkPrice int64 = 50_000
+
 	// paymentWindow is how long a booked walker is held for the owner to pay.
 	paymentWindow = 10 * time.Minute
+	// paymentConfirmGrace extends the hold past paymentWindow for payments
+	// already made but not yet confirmed: the provider's webhook can arrive
+	// a little after the owner paid at the last second. A payment confirmed
+	// within it still counts; one after it is refunded. No new checkout can
+	// be started during it.
+	paymentConfirmGrace = 2 * time.Minute
 	// acceptanceWindow is how long the walker has to answer a paid booking (ST04).
 	acceptanceWindow = 20 * time.Minute
 	// maxPickupDistanceKm is the farthest a walker can be from the pickup
@@ -32,8 +42,8 @@ const (
 	bookingCodeAttempts = 5
 	startCodeDigits     = 6
 
-	// expireBatchSize caps how many lapsed bookings one ExpirePending run
-	// handles, keeping its transaction short.
+	// expireBatchSize caps how many lapsed bookings one expiry run handles;
+	// the worker's next tick picks up any remainder.
 	expireBatchSize = 100
 )
 
@@ -49,15 +59,16 @@ const (
 
 type Repository interface {
 	LockWalker(ctx context.Context, walkerID int64) (Walker, error)
-	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, now time.Time) (bool, error)
-	DogBusy(ctx context.Context, dogID int64, slot Slot, now time.Time) (bool, error)
+	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
+	DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	Create(ctx context.Context, n NewBooking) (Booking, error)
 	Get(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
+	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
 	List(ctx context.Context, p Party, userID int64) ([]Booking, error)
 	UpdateState(ctx context.Context, b Booking) (time.Time, error)
-	ExpireUnpaid(ctx context.Context, now time.Time) (int64, error)
-	LockExpiredPending(ctx context.Context, now time.Time, limit int) ([]Booking, error)
+	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
+	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 }
 
 // TxRunner runs fn in one transaction; repositories called with the ctx it
@@ -66,11 +77,19 @@ type TxRunner interface {
 	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// PaymentProcessor charges and refunds a booking (payment). Both join the
-// caller's transaction, so a failed state change rolls the payment back too.
+// PaymentProcessor runs the booking's payment (payment). Every method joins
+// the caller's transaction, so a failed state change rolls the payment row
+// back too.
 type PaymentProcessor interface {
-	Charge(ctx context.Context, bookingID int64, amount float64, method string, paidAt time.Time) error
-	Refund(ctx context.Context, bookingID int64) error
+	// StartCheckout returns the hosted checkout URL to send the owner to,
+	// reusing the booking's open checkout if it has one.
+	StartCheckout(ctx context.Context, bookingID, amount int64) (string, error)
+	// MarkPaid records a confirmed payment; false means it already was
+	// (a repeated webhook).
+	MarkPaid(ctx context.Context, paymentID int64, paidAt time.Time) (bool, error)
+	Refund(ctx context.Context, bookingID int64, refundedAt time.Time) error
+	// CancelCheckout closes the booking's open checkout so it can't be paid.
+	CancelCheckout(ctx context.Context, bookingID int64) error
 }
 
 // DogReader reports an owner's active dog's walk length (dog). It returns a
@@ -113,12 +132,6 @@ type CreateParams struct {
 	Instructions *string
 }
 
-type PayParams struct {
-	OwnerID   int64
-	BookingID int64
-	Method    string
-}
-
 type Service struct {
 	repo     Repository
 	tx       TxRunner
@@ -142,26 +155,31 @@ func NewService(d Deps) *Service {
 }
 
 // Create is the owner tapping "Book": it holds the walker's slot as an
-// awaiting_payment booking for paymentWindow. The walker isn't told until
-// the owner pays.
+// awaiting_payment booking for paymentWindow and opens its checkout, returning
+// the checkout URL. The walker isn't told until the owner pays.
+//
+// The checkout is opened after the booking commits, in its own transaction
+// (Pay), so the walker lock is never held across provider calls. If that
+// fails, the booking still stands and the URL is "": the slot is held, and
+// the owner gets a checkout by calling Pay.
 //
 // Two layers keep a walker from being double-booked. The hold itself is the
 // booking's status - any later booking of an overlapping slot finds it and
 // gets walker_unavailable. LockWalker only covers the instant of creation:
 // without it, two bookings arriving together could both find the slot free
 // before either inserted.
-func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
+func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, error) {
 	if err := schedule.Validate(s.clock.Now(), p.ScheduledAt); err != nil {
-		return Booking{}, errInvalidSchedule(err)
+		return Booking{}, "", errInvalidSchedule(err)
 	}
 
 	if err := s.checkReviewGate(ctx, p.OwnerID); err != nil {
-		return Booking{}, err
+		return Booking{}, "", err
 	}
 
 	minutes, err := s.dogs.WalkDuration(ctx, p.OwnerID, p.DogID)
 	if err != nil {
-		return Booking{}, err
+		return Booking{}, "", err
 	}
 
 	var created Booking
@@ -173,9 +191,9 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
 			}
 			return err
 		}
-		// A walker without a location or rate can't be matched or priced.
-		// Matchmaking never lists one, so only a hand-made request gets here.
-		if w.Latitude == nil || w.Longitude == nil || w.HourlyRate == nil {
+		// A walker without a location can't be matched. Matchmaking never
+		// lists one, so only a hand-made request gets here.
+		if w.Latitude == nil || w.Longitude == nil {
 			return errWalkerNotFound()
 		}
 
@@ -187,8 +205,9 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
 		// hold the one before it just committed.
 		now := s.clock.Now()
 		slot := Slot{Start: p.ScheduledAt, End: p.ScheduledAt.Add(time.Duration(minutes) * time.Minute)}
+		cutoffs := holdCutoffs(now)
 
-		busy, err := s.repo.WalkerBusy(ctx, w.ID, slot, now)
+		busy, err := s.repo.WalkerBusy(ctx, w.ID, slot, cutoffs)
 		if err != nil {
 			return err
 		}
@@ -196,7 +215,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
 			return errWalkerUnavailable()
 		}
 
-		busy, err = s.repo.DogBusy(ctx, p.DogID, slot, now)
+		busy, err = s.repo.DogBusy(ctx, p.DogID, slot, cutoffs)
 		if err != nil {
 			return err
 		}
@@ -215,7 +234,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
 			Latitude:          p.Latitude,
 			Longitude:         p.Longitude,
 			Instructions:      p.Instructions,
-			TotalPrice:        price(*w.HourlyRate, minutes),
+			TotalPrice:        walkPrice,
 			RequestedAt:       now,
 			PaymentDeadlineAt: now.Add(paymentWindow),
 			IsLate:            false,
@@ -232,53 +251,117 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, error) {
 		return err
 	})
 	if err != nil {
-		return Booking{}, resolve(err, "booking_create_failed", "could not create the booking")
+		return Booking{}, "", resolve(err, "booking_create_failed", "could not create the booking")
 	}
 
-	return created, nil
+	_, url, err := s.Pay(ctx, p.OwnerID, created.ID)
+	if err != nil {
+		// Pay's error is client-facing; log what's underneath it.
+		cause := err
+		if inner := errors.Unwrap(err); inner != nil {
+			cause = inner
+		}
+		log.Printf("booking %d: created, but opening its checkout failed: %v", created.ID, cause)
+		return created, "", nil
+	}
+
+	return created, url, nil
 }
 
-// Pay takes the owner's payment and hands the booking to the walker, whose
-// acceptance window starts now.
-func (s *Service) Pay(ctx context.Context, p PayParams) (Booking, error) {
-	var paid Booking
+// Pay returns the hosted checkout URL for the owner's unpaid booking. It
+// doesn't change the booking: the provider's webhook (ConfirmPayment) does,
+// once the payment actually goes through. Calling it again returns the same
+// checkout while it's open, which is how "continue payment" works after the
+// owner leaves the payment page.
+//
+// The booking's row lock is held across the provider call, so two Pay calls
+// for one booking can't open two checkouts.
+func (s *Service) Pay(ctx context.Context, ownerID, bookingID int64) (Booking, string, error) {
+	var (
+		b   Booking
+		url string
+	)
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		b, err := s.lockBooking(ctx, PartyOwner, p.OwnerID, p.BookingID)
-		if err != nil {
+		var err error
+		if b, err = s.lockBooking(ctx, PartyOwner, ownerID, bookingID); err != nil {
 			return err
 		}
 		if b.Status != StatusAwaitingPayment {
 			return errBookingNotPayable()
 		}
-
-		now := s.clock.Now()
-		if !now.Before(b.PaymentDeadlineAt) {
+		if !s.clock.Now().Before(b.PaymentDeadlineAt) {
 			return errPaymentWindowExpired()
 		}
 
-		if err := s.payments.Charge(ctx, b.ID, b.TotalPrice, p.Method, now); err != nil {
+		url, err = s.payments.StartCheckout(ctx, b.ID, b.TotalPrice)
+		return err
+	})
+	if err != nil {
+		return Booking{}, "", resolve(err, "booking_pay_failed", "could not start the payment")
+	}
+
+	return b, url, nil
+}
+
+// ConfirmPayment applies a payment the provider confirmed (payment webhook).
+// If the booking is still waiting for it, the booking moves to pending and
+// the walker is told; otherwise - the owner cancelled, or the payment came
+// after the hold and its grace period ran out - the payment is refunded.
+// A repeated webhook for the same payment is a no-op.
+//
+// The booking is locked before the payment row, the same order Pay and
+// Cancel use, so these can't deadlock against each other.
+func (s *Service) ConfirmPayment(ctx context.Context, bookingID, paymentID int64) error {
+	var (
+		b        Booking
+		accepted bool
+		refunded bool
+	)
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		if b, err = s.repo.GetForUpdateByID(ctx, bookingID); err != nil {
 			return err
 		}
 
-		deadline := now.Add(acceptanceWindow)
-		b.Status = StatusPending
-		b.PaidAt = &now
-		b.AcceptanceDeadlineAt = &deadline
-		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+		now := s.clock.Now()
+		changed, err := s.payments.MarkPaid(ctx, paymentID, now)
+		if err != nil || !changed {
 			return err
 		}
 
-		paid = b
+		if b.Status == StatusAwaitingPayment && now.Before(b.PaymentDeadlineAt.Add(paymentConfirmGrace)) {
+			deadline := now.Add(acceptanceWindow)
+			b.Status = StatusPending
+			b.PaidAt = &now
+			b.AcceptanceDeadlineAt = &deadline
+			if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+				return err
+			}
+			accepted = true
+			return nil
+		}
+
+		if err := s.payments.Refund(ctx, b.ID, now); err != nil {
+			return err
+		}
+		refunded = true
 		return nil
 	})
 	if err != nil {
-		return Booking{}, resolve(err, "booking_pay_failed", "could not pay for the booking")
+		return resolve(err, "payment_confirm_failed", "could not confirm the payment")
 	}
 
-	s.notifier.Notify(ctx, paid.WalkerID, "booking_request",
-		fmt.Sprintf("New walk request %s - respond within %d minutes", paid.Code, int(acceptanceWindow.Minutes())), paid.ID)
+	switch {
+	case accepted:
+		s.notifier.Notify(ctx, b.WalkerID, "booking_request",
+			fmt.Sprintf("New walk request %s - respond within %d minutes", b.Code, int(acceptanceWindow.Minutes())), b.ID)
+	case refunded:
+		log.Printf("booking %d: payment %d arrived while %s; refunded", b.ID, paymentID, b.Status)
+		s.notifier.Notify(ctx, b.OwnerID, "payment_late_refunded",
+			fmt.Sprintf("Your payment for %s arrived after the booking was closed and has been refunded", b.Code), b.ID)
+	}
 
-	return paid, nil
+	return nil
 }
 
 // Accept is the walker taking a paid booking, which confirms the walk and
@@ -329,7 +412,7 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 			return err
 		}
 
-		if err := s.payments.Refund(ctx, b.ID); err != nil {
+		if err := s.payments.Refund(ctx, b.ID, now); err != nil {
 			return err
 		}
 
@@ -353,9 +436,9 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 }
 
 // Cancel is the owner withdrawing a booking before the walker answers. An
-// unpaid one just releases the walker; a paid one is also refunded and the
-// walker told. Cancelling a confirmed walk needs the ST05 cancellation
-// policy (what gets refunded, how late) and isn't supported yet.
+// unpaid one releases the walker and closes its checkout; a paid one is
+// refunded and the walker told. Cancelling a confirmed walk needs the ST05
+// cancellation policy (what gets refunded, how late) and isn't supported yet.
 //
 // Deadlines aren't checked: cancelling a booking whose window just lapsed
 // ends it the same way the expiry sweep would, with the same refund.
@@ -367,17 +450,20 @@ func (s *Service) Cancel(ctx context.Context, ownerID, bookingID int64) (Booking
 			return err
 		}
 
+		now := s.clock.Now()
 		switch b.Status {
 		case StatusAwaitingPayment:
+			if err := s.payments.CancelCheckout(ctx, b.ID); err != nil {
+				return err
+			}
 		case StatusPending:
-			if err := s.payments.Refund(ctx, b.ID); err != nil {
+			if err := s.payments.Refund(ctx, b.ID, now); err != nil {
 				return err
 			}
 		default:
 			return errBookingNotCancellable()
 		}
 
-		now := s.clock.Now()
 		b.Status = StatusCancelled
 		b.CancelledAt = &now
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
@@ -421,52 +507,104 @@ func (s *Service) List(ctx context.Context, p Party, userID int64) ([]Booking, e
 	return bookings, nil
 }
 
-// ExpireUnpaid ends every booking whose payment window lapsed (worker job).
-// No payment row exists yet at that stage, so there's nothing to fail or
-// refund, and the walker never knew about it, so nobody is notified.
-func (s *Service) ExpireUnpaid(ctx context.Context) (int64, error) {
-	n, err := s.repo.ExpireUnpaid(ctx, s.clock.Now())
+// ExpireUnpaid ends up to expireBatchSize bookings whose payment window and
+// grace period both lapsed (worker job): their checkout is closed so it can
+// no longer be paid, and they move to payment_expired. The walker never
+// knew about them, so nobody is notified.
+//
+// Each booking gets its own transaction, so one that fails (say, the
+// provider is down) is retried on the next run without holding back the
+// rest. It returns how many it expired and every failure, joined.
+func (s *Service) ExpireUnpaid(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListLapsedUnpaid(ctx, s.clock.Now().Add(-paymentConfirmGrace), expireBatchSize)
 	if err != nil {
-		return 0, apperr.Internal("booking_expire_failed", "could not expire unpaid bookings", err)
+		return 0, apperr.Internal("booking_expire_failed", "could not list unpaid bookings", err)
 	}
 
-	return n, nil
+	var (
+		expired int
+		errs    []error
+	)
+	for _, id := range ids {
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			b, err := s.repo.GetForUpdateByID(ctx, id)
+			if err != nil {
+				return err
+			}
+			// Paid or cancelled since it was listed.
+			if b.Status != StatusAwaitingPayment {
+				return nil
+			}
+
+			if err := s.payments.CancelCheckout(ctx, b.ID); err != nil {
+				return err
+			}
+
+			b.Status = StatusPaymentExpired
+			if _, err := s.repo.UpdateState(ctx, b); err != nil {
+				return err
+			}
+			expired++
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+		}
+	}
+
+	return expired, errors.Join(errs...)
 }
 
 // ExpirePending ends up to expireBatchSize paid bookings the walker didn't
-// answer in time, refunding each (worker job, ST04). It returns how many it
-// expired; the worker calls it again on its next tick for any remainder.
+// answer in time, refunding each and telling the owner (worker job, ST04).
+// Like ExpireUnpaid, each booking gets its own transaction.
 func (s *Service) ExpirePending(ctx context.Context) (int, error) {
-	var expired []Booking
-	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		bookings, err := s.repo.LockExpiredPending(ctx, s.clock.Now(), expireBatchSize)
-		if err != nil {
-			return err
-		}
+	ids, err := s.repo.ListLapsedPending(ctx, s.clock.Now(), expireBatchSize)
+	if err != nil {
+		return 0, apperr.Internal("booking_expire_failed", "could not list pending bookings", err)
+	}
 
-		for _, b := range bookings {
-			if err := s.payments.Refund(ctx, b.ID); err != nil {
+	var (
+		expired int
+		errs    []error
+	)
+	for _, id := range ids {
+		var b Booking
+		done := false
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			var err error
+			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+				return err
+			}
+			// Answered since it was listed.
+			if b.Status != StatusPending {
+				return nil
+			}
+
+			now := s.clock.Now()
+			if err := s.payments.Refund(ctx, b.ID, now); err != nil {
 				return err
 			}
 
 			b.Status = StatusExpired
-			if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+			if _, err := s.repo.UpdateState(ctx, b); err != nil {
 				return err
 			}
-			expired = append(expired, b)
+			done = true
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+			continue
 		}
-		return nil
-	})
-	if err != nil {
-		return 0, resolve(err, "booking_expire_failed", "could not expire pending bookings")
+		if done {
+			expired++
+			s.notifier.Notify(ctx, b.OwnerID, "booking_expired",
+				fmt.Sprintf("The walker didn't respond to %s in time; you've been refunded", b.Code), b.ID)
+		}
 	}
 
-	for _, b := range expired {
-		s.notifier.Notify(ctx, b.OwnerID, "booking_expired",
-			fmt.Sprintf("The walker didn't respond to %s in time; you've been refunded", b.Code), b.ID)
-	}
-
-	return len(expired), nil
+	return expired, errors.Join(errs...)
 }
 
 func (s *Service) checkReviewGate(ctx context.Context, userID int64) error {
@@ -514,10 +652,11 @@ func (s *Service) lockAwaitingWalker(ctx context.Context, walkerID, bookingID in
 	return b, now, nil
 }
 
-// price is the walker's hourly rate prorated to the walk length, rounded to
-// two decimal places.
-func price(hourlyRate float64, minutes int) float64 {
-	return math.Round(hourlyRate*float64(minutes)/60*100) / 100
+// holdCutoffs is when unfinished bookings stop holding their slot, as of
+// now. An unpaid one keeps it through paymentConfirmGrace, since a payment
+// confirmed then still counts.
+func holdCutoffs(now time.Time) HoldCutoffs {
+	return HoldCutoffs{Pending: now, Unpaid: now.Add(-paymentConfirmGrace)}
 }
 
 // randomString draws n characters uniformly from alphabet using crypto/rand -

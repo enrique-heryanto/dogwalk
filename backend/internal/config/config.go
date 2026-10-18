@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -12,6 +13,23 @@ type Config struct {
 	JWTSecret   string
 	JWTTTL      time.Duration
 	UploadDir   string
+	// FrontendURL is where the payment provider sends the user back after
+	// checkout (success and cancel pages).
+	FrontendURL string
+	Stripe      StripeConfig
+}
+
+type StripeConfig struct {
+	SecretKey     string
+	WebhookSecret string
+	// APIBase overrides api.stripe.com, e.g. http://localhost:4000 for the
+	// local emulator (npx emulate --service stripe). Empty means real Stripe.
+	APIBase   string
+	ProductID string
+	Currency  string
+	// SimulateRefunds skips the refunds API and treats every refund as
+	// successful. The emulator has no refunds endpoint, so it needs this on.
+	SimulateRefunds bool
 }
 
 func Load() (Config, error) {
@@ -20,6 +38,14 @@ func Load() (Config, error) {
 		DatabaseURL: os.Getenv("DATABASE_URL"),
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		UploadDir:   getEnv("UPLOAD_DIR", "./uploads"),
+		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
+		Stripe: StripeConfig{
+			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
+			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
+			APIBase:       os.Getenv("STRIPE_API_BASE"),
+			ProductID:     os.Getenv("STRIPE_PRODUCT_ID"),
+			Currency:      getEnv("STRIPE_CURRENCY", "idr"),
+		},
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -34,6 +60,22 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("invalid JWT_TTL: %w", err)
 	}
 	cfg.JWTTTL = ttl
+
+	for key, v := range map[string]string{
+		"STRIPE_SECRET_KEY":     cfg.Stripe.SecretKey,
+		"STRIPE_WEBHOOK_SECRET": cfg.Stripe.WebhookSecret,
+		"STRIPE_PRODUCT_ID":     cfg.Stripe.ProductID,
+	} {
+		if v == "" {
+			return Config{}, fmt.Errorf("%s is required", key)
+		}
+	}
+
+	simulateRefunds, err := strconv.ParseBool(getEnv("STRIPE_SIMULATE_REFUNDS", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid STRIPE_SIMULATE_REFUNDS: %w", err)
+	}
+	cfg.Stripe.SimulateRefunds = simulateRefunds
 
 	return cfg, nil
 }

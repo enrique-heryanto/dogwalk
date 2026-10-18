@@ -29,7 +29,7 @@ docs: |
       "latitude": -6.21,
       "longitude": 106.82,
       "instructions": null,
-      "total_price": 37500,
+      "total_price": 50000,
       "requested_at": "2026-10-13T10:00:00Z",
       "payment_deadline_at": "2026-10-13T10:10:00Z",
       "paid_at": "2026-10-13T10:05:00Z",

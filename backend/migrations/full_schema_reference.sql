@@ -16,6 +16,11 @@
 --     now(), since db.dbml gives them a default without explicitly marking [not null].
 --   * dogs: every profile column is NOT NULL, plus an avatar_path column (nullable =
 --     no avatar). size_kg is DECIMAL.
+--   * Money is BIGINT whole rupiah (bookings.total_price, payments.amount), never a
+--     float or NUMERIC.
+--   * payments: one row per checkout attempt (provider, checkout_ref, checkout_url,
+--     payment_ref, refunded_at, updated_at added; method dropped), with a partial
+--     unique index allowing one live attempt per booking.
 --   * bookings: extra duration_minutes column - the dog's avg walk time, snapshotted
 --     at booking so slot-overlap checks keep a fixed end time even if the dog profile
 --     is edited later.
@@ -68,7 +73,7 @@ CREATE TABLE bookings (
     latitude               NUMERIC,
     longitude              NUMERIC,
     instructions           TEXT,
-    total_price            NUMERIC NOT NULL,
+    total_price            BIGINT NOT NULL,              -- whole rupiah
 
     -- request phase
     requested_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -106,14 +111,25 @@ CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_a
     WHERE status = 'pending';
 
 CREATE TABLE payments (
-    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    booking_id BIGINT NOT NULL UNIQUE REFERENCES bookings (id) ON DELETE CASCADE,
-    method     TEXT NOT NULL,
-    amount     NUMERIC NOT NULL,
-    status     TEXT NOT NULL,
-    paid_at    TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    booking_id   BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    provider     TEXT NOT NULL,                -- e.g. 'stripe'
+    checkout_ref TEXT NOT NULL,                -- provider's checkout id (Stripe: cs_...)
+    payment_ref  TEXT,                         -- provider's payment id once paid (Stripe: pi_...), used for refunds
+    checkout_url TEXT NOT NULL,                -- hosted payment page
+    amount       BIGINT NOT NULL,              -- whole rupiah
+    currency     TEXT NOT NULL,
+    status       TEXT NOT NULL,                -- payment_status values (checked in app)
+    paid_at      TIMESTAMPTZ,
+    refunded_at  TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (provider, checkout_ref)
 );
+
+-- At most one live attempt (open checkout or paid) per booking.
+CREATE UNIQUE INDEX payments_booking_live_idx ON payments (booking_id)
+    WHERE status IN ('pending', 'paid');
 
 CREATE TABLE messages (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

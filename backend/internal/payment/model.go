@@ -4,20 +4,36 @@ import "time"
 
 // Status values for payments.status.
 const (
-	StatusPaid     = "paid"
-	StatusRefunded = "refunded"
+	StatusPending  = "pending"  // checkout open, not paid yet
+	StatusPaid     = "paid"     // provider confirmed the payment
+	StatusExpired  = "expired"  // checkout closed unpaid
+	StatusRefunded = "refunded" // paid, then refunded
 )
 
-type NewPayment struct {
-	BookingID int64
-	Method    string
-	Amount    float64
-	Status    string
-	PaidAt    time.Time
+// Payment is a payments row: one checkout attempt for a booking. Amount is
+// in whole rupiah.
+type Payment struct {
+	ID          int64      `db:"id"`
+	BookingID   int64      `db:"booking_id"`
+	Provider    string     `db:"provider"`
+	CheckoutRef string     `db:"checkout_ref"`
+	PaymentRef  *string    `db:"payment_ref"`
+	CheckoutURL string     `db:"checkout_url"`
+	Amount      int64      `db:"amount"`
+	Currency    string     `db:"currency"`
+	Status      string     `db:"status"`
+	PaidAt      *time.Time `db:"paid_at"`
+	RefundedAt  *time.Time `db:"refunded_at"`
+	CreatedAt   time.Time  `db:"created_at"`
+	UpdatedAt   time.Time  `db:"updated_at"`
 }
 
-// Refunded is what the gateway needs to send a refund back.
-type Refunded struct {
-	Amount float64 `db:"amount"`
-	Method string  `db:"method"`
+type NewPayment struct {
+	BookingID   int64
+	Provider    string
+	CheckoutRef string
+	CheckoutURL string
+	Amount      int64
+	Currency    string
+	Status      string
 }

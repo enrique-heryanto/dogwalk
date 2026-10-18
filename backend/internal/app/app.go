@@ -1,6 +1,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/jmoiron/sqlx"
 
 	"dogwalk/internal/auth"
@@ -15,38 +17,42 @@ import (
 	"dogwalk/internal/review"
 	"dogwalk/internal/server"
 	"dogwalk/internal/user"
+	"dogwalk/internal/worker"
 	"dogwalk/pkg/clock"
 )
 
-func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
-	// Uploaded files are served straight off disk for now; swapping in a CDN
-	// later only changes the URL prefix the owning domain builds.
-	srv.Engine.Static("/uploads", cfg.UploadDir)
+// Services are the domain services, built once and shared by the API
+// (Wire) and the worker process (Jobs).
+type Services struct {
+	Auth    *auth.Service
+	User    *user.Service
+	Dog     *dog.Service
+	Payment *payment.Service
+	Booking *booking.Service
+}
 
-	authRepo := auth.NewRepository(db)
-	authService := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTTTL)
-	authHandler := auth.NewHandler(authService, cfg.JWTTTL)
-	authHandler.RegisterRoutes(srv.V1)
-
-	authed := srv.V1.Group("", middleware.Auth(cfg.JWTSecret))
-
+// WireServices builds every domain service and satisfies the interfaces they
+// declare on each other. It registers nothing, so cmd/worker can use it
+// without an HTTP server.
+func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	avatarStore := storage.NewLocalStore(cfg.UploadDir)
-	userRepo := user.NewRepository(db)
-	userService := user.NewService(userRepo, avatarStore)
-	userHandler := user.NewHandler(userService)
-	userHandler.RegisterRoutes(authed)
 
-	dogRepo := dog.NewRepository(db)
-	dogService := dog.NewService(dogRepo, avatarStore)
-	dogHandler := dog.NewHandler(dogService)
-	dogHandler.RegisterRoutes(authed)
+	authService := auth.NewService(auth.NewRepository(db), cfg.JWTSecret, cfg.JWTTTL)
+	userService := user.NewService(user.NewRepository(db), avatarStore)
+	dogService := dog.NewService(dog.NewRepository(db), avatarStore)
 
-	paymentRepo := payment.NewRepository(db)
-	paymentService := payment.NewService(paymentRepo, payment.SimulatedGateway{})
+	stripeProvider := payment.NewStripeProvider(payment.StripeOptions{
+		SecretKey:       cfg.Stripe.SecretKey,
+		WebhookSecret:   cfg.Stripe.WebhookSecret,
+		APIBase:         cfg.Stripe.APIBase,
+		ProductID:       cfg.Stripe.ProductID,
+		Currency:        cfg.Stripe.Currency,
+		SimulateRefunds: cfg.Stripe.SimulateRefunds,
+	})
+	paymentService := payment.NewService(payment.NewRepository(db), cfg.FrontendURL, stripeProvider)
 
-	bookingRepo := booking.NewRepository(db)
 	bookingService := booking.NewService(booking.Deps{
-		Repo:     bookingRepo,
+		Repo:     booking.NewRepository(db),
 		Tx:       postgres.NewTxManager(db),
 		Payments: paymentService,
 		Dogs:     dogService,
@@ -54,6 +60,38 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 		Notifier: notification.NewService(),
 		Clock:    clock.Real{},
 	})
-	bookingHandler := booking.NewHandler(bookingService)
-	bookingHandler.RegisterRoutes(authed)
+
+	return Services{
+		Auth:    authService,
+		User:    userService,
+		Dog:     dogService,
+		Payment: paymentService,
+		Booking: bookingService,
+	}
+}
+
+// Wire builds the services and registers every HTTP route on srv.
+func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
+	s := WireServices(cfg, db)
+
+	// Uploaded files are served straight off disk for now; swapping in a CDN
+	// later only changes the URL prefix the owning domain builds.
+	srv.Engine.Static("/uploads", cfg.UploadDir)
+
+	auth.NewHandler(s.Auth, cfg.JWTTTL).RegisterRoutes(srv.V1)
+	// Provider webhooks authenticate by signature, not by user session.
+	payment.NewHandler(s.Payment, s.Booking).RegisterRoutes(srv.V1)
+
+	authed := srv.V1.Group("", middleware.Auth(cfg.JWTSecret))
+	user.NewHandler(s.User).RegisterRoutes(authed)
+	dog.NewHandler(s.Dog).RegisterRoutes(authed)
+	booking.NewHandler(s.Booking).RegisterRoutes(authed)
+}
+
+// Jobs are the scheduled jobs cmd/worker runs.
+func Jobs(s Services) []worker.Job {
+	return []worker.Job{
+		{Name: "expire_unpaid_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpireUnpaid},
+		{Name: "expire_pending_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpirePending},
+	}
 }

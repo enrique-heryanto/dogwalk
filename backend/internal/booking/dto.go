@@ -15,11 +15,6 @@ type CreateBookingRequest struct {
 	Instructions *string   `json:"instructions" binding:"omitempty,max=2000"`
 }
 
-// PayRequest is the body for POST /bookings/:id/pay.
-type PayRequest struct {
-	Method string `json:"method" binding:"required,oneof=credit_card e_wallet bank_transfer"`
-}
-
 type BookingResponse struct {
 	ID                   int64      `json:"id"`
 	Code                 string     `json:"code"`
@@ -33,7 +28,7 @@ type BookingResponse struct {
 	Latitude             float64    `json:"latitude"`
 	Longitude            float64    `json:"longitude"`
 	Instructions         *string    `json:"instructions"`
-	TotalPrice           float64    `json:"total_price"`
+	TotalPrice           int64      `json:"total_price"` // whole rupiah
 	RequestedAt          time.Time  `json:"requested_at"`
 	PaymentDeadlineAt    time.Time  `json:"payment_deadline_at"`
 	PaidAt               *time.Time `json:"paid_at"`
@@ -86,6 +81,23 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 	}
 
 	return res
+}
+
+// CreateBookingResponse is POST /bookings: the new booking and the checkout
+// to send the owner to. CheckoutURL is null if the checkout couldn't be
+// opened - the booking still holds the slot, and POST /bookings/:id/pay
+// retries it.
+type CreateBookingResponse struct {
+	CheckoutURL *string         `json:"checkout_url"`
+	Booking     BookingResponse `json:"booking"`
+}
+
+// PayResponse is POST /bookings/:id/pay: where to send the owner to pay. The
+// booking is unchanged (still awaiting_payment) - it moves to pending once the
+// provider confirms the payment.
+type PayResponse struct {
+	CheckoutURL string          `json:"checkout_url"`
+	Booking     BookingResponse `json:"booking"`
 }
 
 // newBookingListResponse always returns a non-nil slice so an empty list is

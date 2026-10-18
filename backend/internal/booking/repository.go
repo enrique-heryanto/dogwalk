@@ -51,7 +51,7 @@ func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
 // referencing this user (a message, another domain's FK) takes.
 func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker, error) {
 	const query = `
-		SELECT id, latitude, longitude, hourly_rate
+		SELECT id, latitude, longitude
 		FROM users
 		WHERE id = $1 AND role = 'walker'
 		FOR NO KEY UPDATE
@@ -68,22 +68,22 @@ func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker
 	return w, nil
 }
 
-func (r *sqlxRepository) WalkerBusy(ctx context.Context, walkerID int64, slot Slot, now time.Time) (bool, error) {
-	return r.slotHeld(ctx, "walker_id", walkerID, slot, now)
+func (r *sqlxRepository) WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error) {
+	return r.slotHeld(ctx, "walker_id", walkerID, slot, cutoffs)
 }
 
-func (r *sqlxRepository) DogBusy(ctx context.Context, dogID int64, slot Slot, now time.Time) (bool, error) {
-	return r.slotHeld(ctx, "dog_id", dogID, slot, now)
+func (r *sqlxRepository) DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error) {
+	return r.slotHeld(ctx, "dog_id", dogID, slot, cutoffs)
 }
 
 // slotHeld reports whether a live booking on column = id overlaps slot. A
 // booking is live while it's awaiting payment or awaiting the walker and
-// that window hasn't lapsed, and from confirmed until the walk is over. The
-// deadlines are compared against now rather than relying on the expiry
-// worker, so a lapsed hold frees the slot immediately.
+// that window (per cutoffs) hasn't lapsed, and from confirmed until the walk
+// is over. The deadlines are compared here rather than relying on the
+// expiry worker, so a lapsed hold frees the slot immediately.
 //
 // column is always one of the two literals above, never caller input.
-func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, slot Slot, now time.Time) (bool, error) {
+func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, slot Slot, cutoffs HoldCutoffs) (bool, error) {
 	query := `
 		SELECT EXISTS (
 			SELECT 1 FROM bookings
@@ -92,7 +92,7 @@ func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, 
 			  AND scheduled_at < $3
 			  AND scheduled_at + make_interval(mins => duration_minutes) > $2
 			  AND (
-			        (status = 'awaiting_payment' AND payment_deadline_at > $4)
+			        (status = 'awaiting_payment' AND payment_deadline_at > $5)
 			     OR (status = 'pending' AND acceptance_deadline_at > $4)
 			     OR status IN ('confirmed', 'in_progress')
 			  )
@@ -100,7 +100,7 @@ func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, 
 	`
 
 	var held bool
-	if err := sqlx.GetContext(ctx, r.ext(ctx), &held, query, id, slot.Start, slot.End, now); err != nil {
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &held, query, id, slot.Start, slot.End, cutoffs.Pending, cutoffs.Unpaid); err != nil {
 		return false, err
 	}
 
@@ -186,6 +186,13 @@ func (r *sqlxRepository) GetForUpdate(ctx context.Context, p Party, userID, id i
 	return r.getOne(ctx, query, id, userID)
 }
 
+// GetForUpdateByID locks a booking by id alone, for system-driven changes
+// (a payment webhook, the expiry worker) that act for no particular user.
+func (r *sqlxRepository) GetForUpdateByID(ctx context.Context, id int64) (Booking, error) {
+	const query = `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 FOR UPDATE`
+	return r.getOne(ctx, query, id)
+}
+
 func (r *sqlxRepository) getOne(ctx context.Context, query string, args ...any) (Booking, error) {
 	var b Booking
 	if err := sqlx.GetContext(ctx, r.ext(ctx), &b, query, args...); err != nil {
@@ -235,42 +242,35 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 	return updatedAt, nil
 }
 
-// ExpireUnpaid moves every booking whose payment window lapsed to
-// payment_expired. A Pay racing it holds the row lock and re-checks status,
-// and this UPDATE re-evaluates its WHERE once that lock is released, so a
-// booking is never both paid and expired.
-func (r *sqlxRepository) ExpireUnpaid(ctx context.Context, now time.Time) (int64, error) {
+// ListLapsedUnpaid returns up to limit unpaid bookings whose payment
+// deadline is at or before cutoff, oldest first.
+func (r *sqlxRepository) ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error) {
 	const query = `
-		UPDATE bookings
-		SET status = 'payment_expired', updated_at = now()
+		SELECT id FROM bookings
 		WHERE status = 'awaiting_payment' AND payment_deadline_at <= $1
+		ORDER BY payment_deadline_at
+		LIMIT $2
 	`
-
-	res, err := r.ext(ctx).ExecContext(ctx, query, now)
-	if err != nil {
-		return 0, err
-	}
-
-	return res.RowsAffected()
+	return r.selectIDs(ctx, query, cutoff, limit)
 }
 
-// LockExpiredPending row-locks up to limit pending bookings whose acceptance
-// window lapsed. SKIP LOCKED leaves a row a walker is accepting right now to
-// that transaction, instead of waiting on it.
-func (r *sqlxRepository) LockExpiredPending(ctx context.Context, now time.Time, limit int) ([]Booking, error) {
+// ListLapsedPending returns up to limit paid bookings whose acceptance
+// window closed at or before cutoff, oldest first.
+func (r *sqlxRepository) ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error) {
 	const query = `
-		SELECT ` + bookingColumns + `
-		FROM bookings
+		SELECT id FROM bookings
 		WHERE status = 'pending' AND acceptance_deadline_at <= $1
 		ORDER BY acceptance_deadline_at
 		LIMIT $2
-		FOR UPDATE SKIP LOCKED
 	`
+	return r.selectIDs(ctx, query, cutoff, limit)
+}
 
-	var bookings []Booking
-	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, now, limit); err != nil {
+func (r *sqlxRepository) selectIDs(ctx context.Context, query string, args ...any) ([]int64, error) {
+	var ids []int64
+	if err := sqlx.SelectContext(ctx, r.ext(ctx), &ids, query, args...); err != nil {
 		return nil, err
 	}
 
-	return bookings, nil
+	return ids, nil
 }

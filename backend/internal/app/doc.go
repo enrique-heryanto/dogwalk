@@ -8,5 +8,6 @@
 //
 // This is the only package allowed to import every domain. Domains never
 // import each other's concrete types; they only see interfaces wired here.
-// WireServices is the subset used by cmd/worker (no handlers, no hub).
+// WireServices builds the services alone; Wire adds the HTTP routes for
+// cmd/api, and Jobs lists the scheduled jobs for cmd/worker.
 package app

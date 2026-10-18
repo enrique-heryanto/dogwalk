@@ -1,0 +1,16 @@
+# Seed for the local Stripe emulator (Vercel Labs `emulate`):
+#   npx emulate --service stripe --port 4000 --seed dev/emulate.config.yaml
+# Pass --port explicitly: the emulator otherwise honors a PORT variable, and
+# with .env exported that's the API's 8080.
+# The product id must match STRIPE_PRODUCT_ID, and the webhook secret must
+# match STRIPE_WEBHOOK_SECRET, in .env. The webhook URL is the API's.
+stripe:
+  products:
+    - id: prod_dogwalk
+      name: Dog walk
+  webhooks:
+    - url: http://localhost:8080/api/v1/webhooks/payments/stripe
+      events:
+        - checkout.session.completed
+        - checkout.session.expired
+      secret: whsec_local_dev

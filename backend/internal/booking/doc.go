@@ -8,8 +8,9 @@
 //
 //	awaiting_payment -> pending -> confirmed -> in_progress -> completed
 //
-// It is created awaiting_payment and becomes pending once paid
-// (acceptance_deadline_at = paid_at + 20m). The walker accepting moves it to
+// It is created awaiting_payment (price: a flat walkPrice, whole rupiah)
+// and becomes pending once the payment provider confirms payment through its
+// webhook (ConfirmPayment; acceptance_deadline_at = paid_at + 20m). The walker accepting moves it to
 // confirmed and issues the start code; rejection or a missed window sets
 // rejected/expired and triggers a refund, and an unpaid one lapses to
 // payment_expired. Confirmed moves to in_progress (start_code verified, ST06)
@@ -19,14 +20,18 @@
 //
 // Consumer-declared interfaces, wired by internal/app:
 //
-//	PaymentProcessor  charge / refund a booking            (payment)
+//	PaymentProcessor  checkout, mark paid, refund, close   (payment)
 //	ReviewGate        HasPendingReview(userID) blocks booking/accepting (review)
 //	Notifier          booking lifecycle notifications      (notification)
 //	DogReader         active dog's walk length             (dog)
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //
-// Worker entry points: ExpireUnpaid, ExpirePending (built); MarkLate,
-// PurgeDeadBookings (not yet).
+// Payment window: the walker is held for 10 minutes plus a 2-minute grace
+// for payments already made but not yet confirmed. A payment confirmed after
+// that, or after the owner cancelled, is refunded automatically.
+//
+// Worker entry points: ExpireUnpaid, ExpirePending (built, one transaction
+// per booking); MarkLate, PurgeDeadBookings (not yet).
 //
 // Double-booking: the hold on a walker's slot is the booking's status
 // (awaiting_payment / pending inside their deadline, or confirmed /
@@ -38,8 +43,10 @@
 // GET /api/v1/bookings/:id (owners see what they booked, walkers what was
 // sent to them once paid; start_code is only ever shown to the owner),
 // POST /api/v1/bookings/:id/{pay,cancel} (owner),
-// POST /api/v1/bookings/:id/{accept,reject} (walker). Booking owns /pay
-// because it drives the state change; payment only records the charge.
+// POST /api/v1/bookings/:id/{accept,reject} (walker). Create opens the
+// checkout after the booking commits and returns its URL (null if that
+// failed); /pay returns the same URL again while it's open, for resuming or
+// retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
 // Not built yet: POST /api/v1/bookings/:id/{start,end}, cancelling a
 // confirmed booking (ST05), GET /api/v1/history.
 //
