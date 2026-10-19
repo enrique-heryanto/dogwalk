@@ -148,8 +148,15 @@ rules.
 
 ### 1.7 Unknown routes
 
-An unregistered path or wrong method returns Gin's default plain-text
-`404 page not found`, **not** the JSON envelope.
+An unregistered path, a registered path with the wrong method, or a missing
+file under `/uploads/` returns the normal error envelope:
+
+```json
+// 404
+{ "error": { "code": "route_not_found", "message": "route not found" } }
+```
+
+A wrong method is a 404, not a 405 — Gin's method-not-allowed handling is off.
 
 ---
 
@@ -750,6 +757,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `unauthenticated` | 401 | Every authenticated route |
 | `invalid_credentials` | 401 | Login |
 | `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
+| `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
 | `dog_not_found` | 404 | `/dogs/:id*`, booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
