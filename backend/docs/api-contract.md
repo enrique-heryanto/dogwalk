@@ -1,0 +1,775 @@
+# Dogwalk API contract
+
+Covers every route currently registered in `internal/app.Wire`. Base URL is
+`http://localhost:8080` locally; every route below is under `/api/v1` unless
+noted.
+
+| Method | Path | Auth | Role | Success |
+|---|---|---|---|---|
+| POST | `/auth/register` | – | – | 201 |
+| POST | `/auth/login` | – | – | 200 |
+| GET | `/me` | cookie | any | 200 |
+| PUT | `/me` | cookie | any | 200 |
+| POST | `/me/avatar` | cookie | any | 200 |
+| DELETE | `/me/avatar` | cookie | any | 200 |
+| POST | `/dogs` | cookie | any | 201 |
+| GET | `/dogs` | cookie | any | 200 |
+| GET | `/dogs/:id` | cookie | any | 200 |
+| PUT | `/dogs/:id` | cookie | any | 200 |
+| DELETE | `/dogs/:id` | cookie | any | 204 |
+| POST | `/dogs/:id/avatar` | cookie | any | 200 |
+| DELETE | `/dogs/:id/avatar` | cookie | any | 200 |
+| POST | `/bookings` | cookie | `pet-owner` | 201 |
+| GET | `/bookings` | cookie | any | 200 |
+| GET | `/bookings/:id` | cookie | any | 200 |
+| POST | `/bookings/:id/pay` | cookie | `pet-owner` | 200 |
+| POST | `/bookings/:id/cancel` | cookie | `pet-owner` | 200 |
+| POST | `/bookings/:id/accept` | cookie | `walker` | 200 |
+| POST | `/bookings/:id/reject` | cookie | `walker` | 200 |
+| POST | `/webhooks/payments/:provider` | signature | – | 200 |
+| GET | `/uploads/*` (no `/api/v1`) | – | – | 200 |
+
+---
+
+## 1. Conventions
+
+### 1.1 Envelope
+
+Success (200/201):
+
+```json
+{ "data": <object | array> }
+```
+
+`204 No Content` has no body at all.
+
+Error:
+
+```json
+{
+  "error": {
+    "code": "snake_case_code",
+    "message": "human readable message",
+    "details": [ ... ]
+  }
+}
+```
+
+`details` is **only present on `validation_failed`** — it is omitted entirely
+(never `null`) everywhere else. Clients should branch on `code`, not
+`message`; messages may be reworded.
+
+### 1.2 Status codes
+
+| Status | Kind | Meaning |
+|---|---|---|
+| 400 | malformed | Body isn't parseable (bad JSON syntax, wrong JSON type, bad timestamp format, not multipart), or a webhook that can't be verified/read |
+| 401 | unauthorized | Missing/invalid session, or bad login credentials |
+| 403 | forbidden | Authenticated, but the route is for the other role |
+| 404 | not_found | Resource doesn't exist **or isn't yours** (indistinguishable on purpose) |
+| 409 | conflict | Request is well-formed but conflicts with current state |
+| 422 | validation | A field fails a shape rule |
+| 500 | internal | Server-side failure; `code` names the failing step (e.g. `dog_create_failed`) |
+
+### 1.3 Field validation (422)
+
+Every JSON-body route reports field failures the same way:
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "some fields are invalid",
+    "details": [
+      { "field": "email", "code": "email" },
+      { "field": "password", "code": "min", "param": "8" },
+      { "field": "password_confirmation", "code": "eqfield", "param": "password" }
+    ]
+  }
+}
+```
+
+- `field` is the JSON field name.
+- `code` is the rule that failed: `required`, `email`, `min`, `max`, `gt`,
+  `eqfield`.
+- `param` is the rule's argument (`"8"`, `"100"`, or a sibling JSON field
+  name for `eqfield`); omitted when the rule has none.
+- One entry per failing field (the first failing rule for that field).
+- `min`/`max` on strings count characters (runes), on numbers the value.
+- `required` on a string rejects `""`; on a number it rejects `0` unless the
+  field is documented as "present" (nullable pointer), where it only rejects
+  missing/`null`.
+
+### 1.4 Malformed body (400)
+
+Anything that fails before per-field validation can run — empty body,
+invalid JSON, a string where a number is expected, a non-RFC 3339
+`scheduled_at`:
+
+```json
+{ "error": { "code": "malformed_request", "message": "request body is malformed" } }
+```
+
+### 1.5 Authentication
+
+- `register` and `login` set an **HttpOnly** cookie:
+  `access_token=<JWT>; Path=/; Max-Age=<JWT_TTL seconds>; HttpOnly; SameSite=Lax`
+  (not `Secure` yet — local dev is plain HTTP). The token is never in the
+  response body. Browser clients must send requests with credentials
+  (`fetch(..., { credentials: "include" })`).
+- No refresh token; when the cookie expires the user logs in again.
+- No logout endpoint exists yet.
+
+Every authenticated route can return:
+
+```json
+// 401 — cookie missing, malformed, expired or signed with another secret
+{ "error": { "code": "unauthenticated", "message": "authentication required" } }
+```
+
+Role-guarded routes can additionally return:
+
+```json
+// 403
+{ "error": { "code": "forbidden_role", "message": "this action is not available for your account type" } }
+```
+
+Check order on a guarded route: `401` → `403` → body (`400`/`422`) → business
+rules.
+
+### 1.6 IDs, timestamps, money, files
+
+- IDs are integers (`int64`). A non-integer `:id` path param returns that
+  resource's `404` (`dog_not_found` / `booking_not_found`), not a 400.
+- Timestamps are RFC 3339 strings (`"2026-10-14T09:00:00Z"`).
+- Money (`total_price`) is an integer in **whole rupiah** (`50000` = Rp 50.000).
+- `avatar_url` is a path relative to the API host (`/uploads/avatars/<hex>.jpg`),
+  or `null` when none is set.
+
+### 1.7 Unknown routes
+
+An unregistered path or wrong method returns Gin's default plain-text
+`404 page not found`, **not** the JSON envelope.
+
+---
+
+## 2. Auth
+
+### POST `/auth/register`
+
+Creates a `pet-owner` account and logs it in (sets the cookie). Role isn't
+client-selectable; walker accounts come from a separate flow.
+
+**Request** — `application/json`
+
+| Field | Type | Rules |
+|---|---|---|
+| `email` | string | required, valid email. Trimmed + lowercased server-side |
+| `password` | string | required, 8–72 chars |
+| `password_confirmation` | string | required, must equal `password` |
+| `name` | string | required |
+| `phone` | string | required |
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "secret123",
+  "password_confirmation": "secret123",
+  "name": "Budi",
+  "phone": "+6281234567890"
+}
+```
+
+**201 Created** + `Set-Cookie: access_token=...`
+
+```json
+{ "data": { "id": 1, "email": "owner@example.com", "role": "pet-owner" } }
+```
+
+**Errors**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Body isn't valid JSON |
+| 422 | `validation_failed` | See rules above (`required`, `email`, `min`/`max` on `password`, `eqfield` on `password_confirmation`) |
+| 409 | `email_taken` | Email already registered (case-insensitive) |
+| 500 | `password_hash_failed`, `register_failed`, `token_sign_failed` | Server failure |
+
+### POST `/auth/login`
+
+**Request** — `application/json`
+
+| Field | Type | Rules |
+|---|---|---|
+| `email` | string | required, valid email. Trimmed + lowercased server-side |
+| `password` | string | required |
+
+```json
+{ "email": "owner@example.com", "password": "secret123" }
+```
+
+**200 OK** + `Set-Cookie: access_token=...`
+
+```json
+{ "data": { "id": 1, "email": "owner@example.com", "role": "pet-owner" } }
+```
+
+`role` is `"pet-owner"` or `"walker"` — use it to pick which UI to show.
+
+**Errors**
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Body isn't valid JSON |
+| 422 | `validation_failed` | `email` missing/invalid, `password` missing |
+| 401 | `invalid_credentials` | Unknown email **or** wrong password (same response for both) |
+| 500 | `login_failed`, `token_sign_failed` | Server failure |
+
+---
+
+## 3. Profile (`/me`)
+
+All routes: auth required, any role. Operate on the caller only.
+
+### Profile object
+
+```json
+{
+  "id": 1,
+  "name": "Budi",
+  "email": "owner@example.com",
+  "phone": "+6281234567890",
+  "avatar_url": "/uploads/avatars/3f9c...e1.jpg"
+}
+```
+
+`avatar_url` is `null` when no avatar is set.
+
+### GET `/me`
+
+**200 OK** → `{ "data": <Profile> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `profile_not_found` | The token's user no longer exists |
+| 500 | `profile_read_failed` | |
+
+### PUT `/me`
+
+Full replace of the editable fields. Email isn't editable here.
+
+**Request** — `application/json`
+
+| Field | Type | Rules |
+|---|---|---|
+| `name` | string | required, max 100 chars |
+| `phone` | string | required, max 32 chars |
+
+```json
+{ "name": "Budi Santoso", "phone": "+6281234567890" }
+```
+
+**200 OK** → `{ "data": <Profile> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | `required` / `max` on `name`, `phone` |
+| 404 | `profile_not_found` | |
+| 500 | `profile_update_failed` | |
+
+### POST `/me/avatar`
+
+Uploads or replaces the avatar; the previous file is deleted.
+
+**Request** — `multipart/form-data`
+
+| Part | Rules |
+|---|---|
+| `avatar` | required file; JPEG, PNG or WebP, detected from the bytes (filename and `Content-Type` are ignored); whole request body ≤ 5 MB |
+
+**200 OK** → `{ "data": <Profile> }` with the new `avatar_url`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Not a multipart body (message: `request body is not a valid multipart form`) |
+| 401 | `unauthenticated` | |
+| 422 | `avatar_required` | No `avatar` part |
+| 422 | `avatar_too_large` | Request body over 5 MB (`avatar must be 5 MB or smaller`) |
+| 422 | `avatar_empty` | File is 0 bytes |
+| 422 | `avatar_unsupported_type` | Not JPEG/PNG/WebP |
+| 404 | `profile_not_found` | |
+| 500 | `avatar_read_failed`, `avatar_store_failed`, `avatar_update_failed` | |
+
+These 422s have **no** `details`; the `code` itself identifies the problem.
+
+### DELETE `/me/avatar`
+
+Clears the avatar (idempotent — succeeds even when none is set).
+
+**200 OK** → `{ "data": <Profile> }` with `"avatar_url": null`.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `profile_not_found` | |
+| 500 | `avatar_update_failed` | |
+
+---
+
+## 4. Dogs
+
+All routes: auth required, any role. A caller only ever sees their own,
+non-deleted dogs — another owner's dog, a deleted dog, a missing id and a
+non-integer id all return the same `404 dog_not_found`.
+
+### Dog object
+
+```json
+{
+  "id": 1,
+  "name": "Mochi",
+  "age": 3,
+  "breed": "Shiba Inu",
+  "size_kg": 9.5,
+  "avg_walk_time_minutes": 45,
+  "feeding_permissions": "No treats",
+  "special_needs": "",
+  "vaccination_info": "Rabies 2026-01",
+  "avatar_url": null,
+  "created_at": "2026-10-13T10:00:00Z",
+  "updated_at": "2026-10-13T10:00:00Z"
+}
+```
+
+### Dog request body (create and update)
+
+Update is a **full replace** — send every field both times.
+
+| Field | Type | Rules |
+|---|---|---|
+| `name` | string | required, max 100 chars |
+| `age` | integer | required (present, not `null`), ≥ 0 — `0` is valid |
+| `breed` | string | required, max 100 chars |
+| `size_kg` | number | required, > 0 |
+| `avg_walk_time_minutes` | integer | required, > 0. Becomes a booking's `duration_minutes` |
+| `feeding_permissions` | string | required (present, not `null`), max 2000 chars — `""` allowed |
+| `special_needs` | string | required (present, not `null`), max 2000 chars — `""` allowed |
+| `vaccination_info` | string | required (present, not `null`), max 2000 chars — `""` allowed |
+
+```json
+{
+  "name": "Mochi",
+  "age": 3,
+  "breed": "Shiba Inu",
+  "size_kg": 9.5,
+  "avg_walk_time_minutes": 45,
+  "feeding_permissions": "No treats",
+  "special_needs": "",
+  "vaccination_info": "Rabies 2026-01"
+}
+```
+
+Validation codes per field: `required`, `max` (`name`, `breed`, text
+fields), `min` with `param: "0"` (`age`), `gt` with `param: "0"`
+(`size_kg`, `avg_walk_time_minutes`).
+
+### POST `/dogs`
+
+**201 Created** → `{ "data": <Dog> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | |
+| 500 | `dog_create_failed` | |
+
+### GET `/dogs`
+
+**200 OK** → `{ "data": [<Dog>, ...] }`, ordered by `id` ascending. Empty list
+is `[]`, never `null`.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 500 | `dog_list_failed` | |
+
+### GET `/dogs/:id`
+
+**200 OK** → `{ "data": <Dog> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `dog_not_found` | |
+| 500 | `dog_read_failed` | |
+
+### PUT `/dogs/:id`
+
+**200 OK** → `{ "data": <Dog> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 404 | `dog_not_found` | Checked before the body, so a bad id returns 404 even with an invalid body |
+| 422 | `validation_failed` | |
+| 500 | `dog_update_failed` | |
+
+### DELETE `/dogs/:id`
+
+Soft delete; the dog disappears from `/dogs` but past bookings still
+reference it.
+
+**204 No Content** (no body)
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `dog_not_found` | Including a dog already deleted |
+| 500 | `dog_delete_failed` | |
+
+### POST `/dogs/:id/avatar`
+
+Same upload rules and error codes as `POST /me/avatar` (`avatar` part,
+≤ 5 MB, JPEG/PNG/WebP), with `dog_not_found` in place of
+`profile_not_found`. The image is validated before the dog lookup, so a
+bad image on a missing dog reports the image error.
+
+**200 OK** → `{ "data": <Dog> }`
+
+### DELETE `/dogs/:id/avatar`
+
+**200 OK** → `{ "data": <Dog> }` with `"avatar_url": null` (idempotent).
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `dog_not_found` | |
+| 500 | `avatar_update_failed` | |
+
+---
+
+## 5. Bookings
+
+### Lifecycle
+
+```
+awaiting_payment ──pay webhook──▶ pending ──accept──▶ confirmed ─▶ in_progress ─▶ completed
+       │                            │
+       ├─ cancel ─▶ cancelled       ├─ cancel ─▶ cancelled   (refunded)
+       └─ 10 min unpaid ─▶          ├─ reject ─▶ rejected    (refunded)
+          payment_expired           └─ 20 min unanswered ─▶ expired (refunded)
+```
+
+`in_progress` and `completed` exist as statuses but no endpoint moves a
+booking there yet.
+
+| Rule | Value |
+|---|---|
+| Price | flat Rp 50.000 (`total_price: 50000`) |
+| Payment window | 10 min from creation (`payment_deadline_at`) |
+| Walker acceptance window | 20 min from payment (`acceptance_deadline_at`) |
+| `scheduled_at` grid | on `:00` or `:30` |
+| `scheduled_at` range | ≥ 30 min from now, ≤ 7 days from now |
+| Max walker ↔ pickup distance | 10 km |
+| Walk length | dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes` |
+
+### Visibility
+
+- **Owner** (`pet-owner`) sees every booking they created, any status.
+- **Walker** sees only bookings sent to them **that have been paid**
+  (`paid_at` not null). An unpaid/expired-unpaid booking is invisible to the
+  walker and returns `404 booking_not_found`.
+- Someone else's booking, a missing id and a non-integer id all return
+  `404 booking_not_found`.
+
+### Booking object
+
+```json
+{
+  "id": 1,
+  "code": "DOREMIFA",
+  "status": "awaiting_payment",
+  "owner_id": 1,
+  "walker_id": 2,
+  "dog_id": 1,
+  "scheduled_at": "2026-10-14T09:00:00Z",
+  "duration_minutes": 45,
+  "address": "Jl. Sudirman 1",
+  "latitude": -6.21,
+  "longitude": 106.82,
+  "instructions": null,
+  "total_price": 50000,
+  "requested_at": "2026-10-13T10:00:00Z",
+  "payment_deadline_at": "2026-10-13T10:10:00Z",
+  "paid_at": null,
+  "acceptance_deadline_at": null,
+  "responded_at": null,
+  "start_code": null,
+  "started_at": null,
+  "ended_at": null,
+  "cancelled_at": null,
+  "cancellation_reason": null,
+  "is_late": false,
+  "created_at": "2026-10-13T10:00:00Z",
+  "updated_at": "2026-10-13T10:00:00Z"
+}
+```
+
+| Field | Notes |
+|---|---|
+| `code` | 8 uppercase letters, human-facing booking reference |
+| `status` | `awaiting_payment`, `pending`, `confirmed`, `in_progress`, `completed`, `payment_expired`, `rejected`, `expired`, `cancelled` |
+| `paid_at`, `acceptance_deadline_at` | set when the payment webhook confirms |
+| `responded_at` | set on accept/reject |
+| `start_code` | 6 digits, set on accept. **Only shown to the owner** — always `null` in the walker's view |
+| `cancelled_at` | set on cancel |
+| Every nullable field | always present in the JSON, `null` when unset |
+
+### POST `/bookings` — owner only
+
+Holds the walker's slot as `awaiting_payment` and opens the checkout.
+
+**Request** — `application/json`
+
+| Field | Type | Rules |
+|---|---|---|
+| `walker_id` | integer | required, > 0 |
+| `dog_id` | integer | required, > 0; must be the caller's active dog |
+| `scheduled_at` | string | required, RFC 3339 (bad format → 400); grid/range rules above (→ 422 `invalid_schedule`) |
+| `address` | string | required, max 500 chars |
+| `latitude` | number | required (present, not `null`), −90 … 90 |
+| `longitude` | number | required (present, not `null`), −180 … 180 |
+| `instructions` | string \| null | optional, max 2000 chars |
+
+```json
+{
+  "walker_id": 2,
+  "dog_id": 1,
+  "scheduled_at": "2026-10-14T09:00:00Z",
+  "address": "Jl. Sudirman 1",
+  "latitude": -6.21,
+  "longitude": 106.82,
+  "instructions": "Ring the bell twice"
+}
+```
+
+**201 Created**
+
+```json
+{
+  "data": {
+    "checkout_url": "http://localhost:4000/checkout/cs_mqLYJf_OxyIDMYuN",
+    "booking": <Booking, status "awaiting_payment">
+  }
+}
+```
+
+Redirect the owner to `checkout_url`. If opening the checkout failed,
+`checkout_url` is `null` but the booking still exists and holds the slot —
+offer "Retry payment" (`POST /bookings/:id/pay`).
+
+After paying, the provider redirects to
+`<FRONTEND_URL>/bookings/<id>/payment?result=success` (or `?result=cancel`).
+**That redirect is not proof of payment** — poll `GET /bookings/:id` until
+`status` becomes `pending`.
+
+**Errors** (in the order they're checked)
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 403 | `forbidden_role` | Caller is a walker |
+| 400 | `malformed_request` | Bad JSON, wrong types, non-RFC 3339 `scheduled_at` |
+| 422 | `validation_failed` | Field rules above |
+| 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 30 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
+| 409 | `pending_review` | Caller owes a post-walk review (stubbed — never fires yet) |
+| 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
+| 404 | `walker_not_found` | No such walker, or walker has no location set |
+| 409 | `walker_out_of_range` | Walker is more than 10 km from the pickup point |
+| 409 | `walker_unavailable` | Walker already has an overlapping held/confirmed booking |
+| 409 | `dog_already_booked` | This dog already has an overlapping booking |
+| 500 | `booking_create_failed`, `dog_read_failed`, `review_check_failed` | |
+
+### GET `/bookings`
+
+Any role; scoped by visibility rules above. Ordered newest first
+(`requested_at` desc, then `id` desc). No pagination or filters yet.
+
+**200 OK** → `{ "data": [<Booking>, ...] }` (`[]` when empty)
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 500 | `booking_list_failed` | |
+
+### GET `/bookings/:id`
+
+**200 OK** → `{ "data": <Booking> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `booking_not_found` | |
+| 500 | `booking_read_failed` | |
+
+### POST `/bookings/:id/pay` — owner only
+
+Returns the checkout URL for an unpaid booking — the same URL while the
+checkout is open ("continue payment"), a new one otherwise. Does **not**
+change the booking. No request body.
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "checkout_url": "http://localhost:4000/checkout/cs_mqLYJf_OxyIDMYuN",
+    "booking": <Booking, status "awaiting_payment">
+  }
+}
+```
+
+Unlike create, `checkout_url` is never `null` here.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 403 | `forbidden_role` | |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_payable` | Status isn't `awaiting_payment` |
+| 409 | `payment_window_expired` | Past `payment_deadline_at` |
+| 409 | `payment_already_made` | Paid, but the confirmation webhook hasn't landed yet — poll the booking |
+| 500 | `booking_pay_failed`, `payment_read_failed`, `checkout_create_failed`, `payment_record_failed` | |
+
+### POST `/bookings/:id/cancel` — owner only
+
+Allowed only from `awaiting_payment` (checkout is closed) or `pending`
+(payment refunded, walker notified). No request body. Cancelling a
+`confirmed` walk isn't supported yet.
+
+**200 OK** → `{ "data": <Booking, status "cancelled", cancelled_at set> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 403 | `forbidden_role` | |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_cancellable` | Any status other than `awaiting_payment` / `pending` |
+| 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `payment_update_failed`, `refund_failed`, `refund_record_failed` | |
+
+### POST `/bookings/:id/accept` — walker only
+
+Confirms a paid booking and issues the owner's `start_code`. No request body.
+
+**200 OK** → `{ "data": <Booking, status "confirmed", responded_at set, start_code null> }`
+
+(The walker's view always hides `start_code`; the owner sees it.)
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 403 | `forbidden_role` | Caller is a pet owner |
+| 409 | `pending_review` | Walker owes a review (stubbed — never fires yet) |
+| 404 | `booking_not_found` | Not theirs, or not paid |
+| 409 | `booking_not_pending` | Status isn't `pending` |
+| 409 | `acceptance_window_expired` | Past `acceptance_deadline_at` |
+| 500 | `booking_accept_failed`, `review_check_failed` | |
+
+### POST `/bookings/:id/reject` — walker only
+
+Declines a paid booking; the owner is refunded. No request body.
+
+**200 OK** → `{ "data": <Booking, status "rejected", responded_at set> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 403 | `forbidden_role` | |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_pending` | |
+| 409 | `acceptance_window_expired` | |
+| 500 | `booking_reject_failed`, `refund_failed`, `refund_record_failed` | |
+
+---
+
+## 6. Payment webhook (server-to-server)
+
+### POST `/webhooks/payments/:provider`
+
+Called by the payment provider, not the frontend. No cookie — authenticated
+by the provider's signature. Only `stripe` is registered today
+(`/api/v1/webhooks/payments/stripe`, header `Stripe-Signature`).
+
+**Request** — the provider's raw event body, ≤ 64 KiB. Stripe events acted on:
+
+| Event | Effect |
+|---|---|
+| `checkout.session.completed` with `payment_status: "paid"` | Booking → `pending` (or refunded if the booking was cancelled / its window plus a 2-minute grace has passed) |
+| `checkout.session.async_payment_succeeded` | Same as above |
+| `checkout.session.expired` | Payment attempt marked expired |
+| anything else | Acknowledged, ignored |
+
+**200 OK** (also for ignored events and repeated deliveries)
+
+```json
+{ "data": { "received": true } }
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `webhook_too_large` | Body over 64 KiB |
+| 400 | `malformed_webhook` | Body unreadable or not a valid event |
+| 400 | `invalid_signature` | Signature doesn't verify |
+| 404 | `payment_provider_not_found` | Unknown `:provider` |
+| 500 | `payment_read_failed`, `payment_update_failed`, `payment_confirm_failed`, `refund_failed`, `refund_record_failed` | Provider will retry |
+
+---
+
+## 7. Static files
+
+### GET `/uploads/<path>`
+
+Serves uploaded images straight from `UPLOAD_DIR`. Not under `/api/v1`, no
+auth. Build image URLs as `<API host>` + `avatar_url`.
+
+---
+
+## Appendix: all error codes
+
+| `code` | Status | Endpoints |
+|---|---|---|
+| `malformed_request` | 400 | Any JSON or multipart body route |
+| `webhook_too_large` | 400 | Webhook |
+| `malformed_webhook` | 400 | Webhook |
+| `invalid_signature` | 400 | Webhook |
+| `unauthenticated` | 401 | Every authenticated route |
+| `invalid_credentials` | 401 | Login |
+| `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
+| `profile_not_found` | 404 | `/me*` |
+| `dog_not_found` | 404 | `/dogs/:id*`, booking create |
+| `booking_not_found` | 404 | `/bookings/:id*` |
+| `walker_not_found` | 404 | Booking create |
+| `payment_provider_not_found` | 404 | Webhook |
+| `email_taken` | 409 | Register |
+| `pending_review` | 409 | Booking create, accept (not active yet) |
+| `walker_out_of_range` | 409 | Booking create |
+| `walker_unavailable` | 409 | Booking create |
+| `dog_already_booked` | 409 | Booking create |
+| `booking_not_payable` | 409 | Pay |
+| `payment_window_expired` | 409 | Pay |
+| `payment_already_made` | 409 | Pay |
+| `booking_not_cancellable` | 409 | Cancel |
+| `booking_not_pending` | 409 | Accept, reject |
+| `acceptance_window_expired` | 409 | Accept, reject |
+| `validation_failed` | 422 | Any JSON body route (has `details`) |
+| `invalid_schedule` | 422 | Booking create |
+| `avatar_required` | 422 | Avatar uploads |
+| `avatar_too_large` | 422 | Avatar uploads |
+| `avatar_empty` | 422 | Avatar uploads |
+| `avatar_unsupported_type` | 422 | Avatar uploads |
+| `*_failed` | 500 | Server-side failure; the prefix names the step |
