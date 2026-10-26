@@ -14,13 +14,20 @@ http:
     data: |
       {
         "name": "Paul",
-        "age": 3,
         "breed": "Shiba Inu",
-        "size_kg": 10.5,
+        "sex": "male",
+        "birth_date": "2023-04-15",
+        "size": "small",
+        "energy_level": "high",
+        "leash_behavior": "pulls",
+        "temperament": "stubborn",
+        "is_reactive": false,
+        "is_escape_artist": true,
         "avg_walk_time_minutes": 30,
         "feeding_permissions": "One treat after the walk is fine.",
         "special_needs": "",
-        "vaccination_info": "Rabies and DHPP up to date (2026-03)."
+        "vaccination_info": "Rabies and DHPP up to date (2026-03).",
+        "other_notes": "Has a collapsing trachea, use the harness."
       }
 
 docs: |
@@ -31,12 +38,20 @@ docs: |
 
   Every field is required — the columns are all `NOT NULL`:
   - `name`, `breed` - non-empty, max 100 chars.
-  - `age` - integer >= 0 (0 is a puppy under a year).
-  - `size_kg` - number > 0.
+  - `sex` - `male` | `female`.
+  - `birth_date` - `YYYY-MM-DD`, not in the future (`422 invalid_birth_date`).
+    The age group used in matchmaking (young < 3, adult 3-7, senior 8+) is
+    computed from it, never sent.
+  - `size` - `toy` (< 5 kg) | `small` (5-10 kg) | `medium` (10-25 kg) |
+    `large` (25-45 kg) | `giant` (> 45 kg).
+  - `energy_level` - `low` | `moderate` | `high` | `very_high`.
+  - `leash_behavior` - `calm` | `pulls` | `lunges` | `reactive`.
+  - `temperament` - `independent` | `stubborn` | `aloof`.
+  - `is_reactive`, `is_escape_artist` - boolean, present (`false` is fine).
   - `avg_walk_time_minutes` - integer > 0.
-  - `feeding_permissions`, `special_needs`, `vaccination_info` - must be
-    present (not omitted, not `null`), but may be `""` when there's nothing
-    to say. Max 2000 chars.
+  - `feeding_permissions`, `special_needs`, `vaccination_info`, `other_notes` -
+    free text, must be present (not omitted, not `null`), but may be `""`
+    when there's nothing to say. Max 2000 chars.
 
   Limits live in the API, not the DB, so they can change without a migration.
 
@@ -46,13 +61,20 @@ docs: |
     "data": {
       "id": 1,
       "name": "Paul",
-      "age": 3,
       "breed": "Shiba Inu",
-      "size_kg": 10.5,
+      "sex": "male",
+      "birth_date": "2023-04-15",
+      "size": "small",
+      "energy_level": "high",
+      "leash_behavior": "pulls",
+      "temperament": "stubborn",
+      "is_reactive": false,
+      "is_escape_artist": true,
       "avg_walk_time_minutes": 30,
       "feeding_permissions": "One treat after the walk is fine.",
       "special_needs": "",
       "vaccination_info": "Rabies and DHPP up to date (2026-03).",
+      "other_notes": "Has a collapsing trachea, use the harness.",
       "avatar_url": null,
       "created_at": "2026-10-04T10:00:00Z",
       "updated_at": "2026-10-04T10:00:00Z"
@@ -64,4 +86,5 @@ docs: |
   - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
   - `422 validation_failed` - missing/invalid fields; `details` lists one
     `{field, code, param?}` entry per failed field.
+  - `422 invalid_birth_date` - `birth_date` is in the future.
   - `401 unauthenticated`

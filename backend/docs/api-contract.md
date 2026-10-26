@@ -91,9 +91,10 @@ Every JSON-body route reports field failures the same way:
 
 - `field` is the JSON field name.
 - `code` is the rule that failed: `required`, `email`, `min`, `max`, `gt`,
-  `eqfield`.
-- `param` is the rule's argument (`"8"`, `"100"`, or a sibling JSON field
-  name for `eqfield`); omitted when the rule has none.
+  `eqfield`, `oneof`, `datetime`.
+- `param` is the rule's argument (`"8"`, `"100"`, a sibling JSON field
+  name for `eqfield`, the space-separated allowed values for `oneof`, the
+  expected layout for `datetime`); omitted when the rule has none.
 - One entry per failing field (the first failing rule for that field).
 - `min`/`max` on strings count characters (runes), on numbers the value.
 - `required` on a string rejects `""`; on a number it rejects `0` unless the
@@ -338,18 +339,32 @@ non-integer id all return the same `404 dog_not_found`.
 {
   "id": 1,
   "name": "Mochi",
-  "age": 3,
   "breed": "Shiba Inu",
-  "size_kg": 9.5,
+  "sex": "female",
+  "birth_date": "2023-04-15",
+  "size": "small",
+  "energy_level": "high",
+  "leash_behavior": "pulls",
+  "temperament": "stubborn",
+  "is_reactive": false,
+  "is_escape_artist": true,
   "avg_walk_time_minutes": 45,
-  "feeding_permissions": "No treats",
+  "feeding_permissions": "No treats, allergic to chicken",
   "special_needs": "",
   "vaccination_info": "Rabies 2026-01",
+  "other_notes": "Has a collapsing trachea, use the harness",
   "avatar_url": null,
   "created_at": "2026-10-13T10:00:00Z",
   "updated_at": "2026-10-13T10:00:00Z"
 }
 ```
+
+The weighted fields (`size`, `energy_level`, `leash_behavior`, `temperament`,
+`is_reactive`, `is_escape_artist`, plus the age group derived from
+`birth_date`) feed walker matchmaking. The free-text fields are informational
+only and shown to the walker. The age group is never stored or returned; it's
+computed from `birth_date` when needed: `young` < 3 years, `adult` 3–7,
+`senior` 8+.
 
 ### Dog request body (create and update)
 
@@ -358,30 +373,45 @@ Update is a **full replace** — send every field both times.
 | Field | Type | Rules |
 |---|---|---|
 | `name` | string | required, max 100 chars |
-| `age` | integer | required (present, not `null`), ≥ 0 — `0` is valid |
 | `breed` | string | required, max 100 chars |
-| `size_kg` | number | required, > 0 |
+| `sex` | string | required, one of `male`, `female` |
+| `birth_date` | string | required, `YYYY-MM-DD`; not in the future (→ 422 `invalid_birth_date`) |
+| `size` | string | required, one of `toy` (< 5 kg), `small` (5–10 kg), `medium` (10–25 kg), `large` (25–45 kg), `giant` (> 45 kg) |
+| `energy_level` | string | required, one of `low`, `moderate`, `high`, `very_high` |
+| `leash_behavior` | string | required, one of `calm`, `pulls`, `lunges`, `reactive` |
+| `temperament` | string | required, one of `independent`, `stubborn`, `aloof` |
+| `is_reactive` | boolean | required (present, not `null`) — `false` is valid |
+| `is_escape_artist` | boolean | required (present, not `null`) — `false` is valid |
 | `avg_walk_time_minutes` | integer | required, > 0. Becomes a booking's `duration_minutes` |
 | `feeding_permissions` | string | required (present, not `null`), max 2000 chars — `""` allowed |
 | `special_needs` | string | required (present, not `null`), max 2000 chars — `""` allowed |
 | `vaccination_info` | string | required (present, not `null`), max 2000 chars — `""` allowed |
+| `other_notes` | string | required (present, not `null`), max 2000 chars — `""` allowed |
 
 ```json
 {
   "name": "Mochi",
-  "age": 3,
   "breed": "Shiba Inu",
-  "size_kg": 9.5,
+  "sex": "female",
+  "birth_date": "2023-04-15",
+  "size": "small",
+  "energy_level": "high",
+  "leash_behavior": "pulls",
+  "temperament": "stubborn",
+  "is_reactive": false,
+  "is_escape_artist": true,
   "avg_walk_time_minutes": 45,
-  "feeding_permissions": "No treats",
+  "feeding_permissions": "No treats, allergic to chicken",
   "special_needs": "",
-  "vaccination_info": "Rabies 2026-01"
+  "vaccination_info": "Rabies 2026-01",
+  "other_notes": "Has a collapsing trachea, use the harness"
 }
 ```
 
 Validation codes per field: `required`, `max` (`name`, `breed`, text
-fields), `min` with `param: "0"` (`age`), `gt` with `param: "0"`
-(`size_kg`, `avg_walk_time_minutes`).
+fields), `oneof` with the allowed values as `param` (e.g. `"male female"`),
+`datetime` with `param: "2006-01-02"` (`birth_date` not a valid
+`YYYY-MM-DD` date), `gt` with `param: "0"` (`avg_walk_time_minutes`).
 
 ### POST `/dogs`
 
@@ -392,6 +422,7 @@ fields), `min` with `param: "0"` (`age`), `gt` with `param: "0"`
 | 400 | `malformed_request` | |
 | 401 | `unauthenticated` | |
 | 422 | `validation_failed` | |
+| 422 | `invalid_birth_date` | `birth_date` is in the future (no `details`) |
 | 500 | `dog_create_failed` | |
 
 ### GET `/dogs`
@@ -424,6 +455,7 @@ is `[]`, never `null`.
 | 401 | `unauthenticated` | |
 | 404 | `dog_not_found` | Checked before the body, so a bad id returns 404 even with an invalid body |
 | 422 | `validation_failed` | |
+| 422 | `invalid_birth_date` | `birth_date` is in the future (no `details`) |
 | 500 | `dog_update_failed` | |
 
 ### DELETE `/dogs/:id`

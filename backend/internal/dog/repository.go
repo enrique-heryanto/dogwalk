@@ -15,9 +15,11 @@ import (
 var ErrDogNotFound = errors.New("dog not found")
 
 const dogColumns = `
-	id, owner_id, name, age, breed, size_kg, avg_walk_time_minutes,
-	feeding_permissions, special_needs, vaccination_info, avatar_path,
-	created_at, updated_at
+	id, owner_id, name, breed, sex, birth_date,
+	size, energy_level, leash_behavior, temperament, is_reactive, is_escape_artist,
+	avg_walk_time_minutes,
+	feeding_permissions, special_needs, vaccination_info, other_notes,
+	avatar_path, created_at, updated_at
 `
 
 type sqlxRepository struct {
@@ -31,10 +33,12 @@ func NewRepository(db *sqlx.DB) *sqlxRepository {
 func (r *sqlxRepository) Create(ctx context.Context, d NewDog) (Dog, error) {
 	const query = `
 		INSERT INTO dogs (
-			owner_id, name, age, breed, size_kg, avg_walk_time_minutes,
-			feeding_permissions, special_needs, vaccination_info
+			owner_id, name, breed, sex, birth_date,
+			size, energy_level, leash_behavior, temperament, is_reactive, is_escape_artist,
+			avg_walk_time_minutes,
+			feeding_permissions, special_needs, vaccination_info, other_notes
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -44,8 +48,10 @@ func (r *sqlxRepository) Create(ctx context.Context, d NewDog) (Dog, error) {
 		UpdatedAt time.Time `db:"updated_at"`
 	}
 	err := r.db.GetContext(ctx, &row, query,
-		d.OwnerID, d.Name, d.Age, d.Breed, d.SizeKg, d.AvgWalkTimeMinutes,
-		d.FeedingPermissions, d.SpecialNeeds, d.VaccinationInfo,
+		d.OwnerID, d.Name, d.Breed, d.Sex, d.BirthDate,
+		d.Size, d.EnergyLevel, d.LeashBehavior, d.Temperament, d.IsReactive, d.IsEscapeArtist,
+		d.AvgWalkTimeMinutes,
+		d.FeedingPermissions, d.SpecialNeeds, d.VaccinationInfo, d.OtherNotes,
 	)
 	if err != nil {
 		return Dog{}, err
@@ -90,8 +96,11 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Dog, 
 	// statement doesn't set are worth reading back.
 	const query = `
 		UPDATE dogs
-		SET name = $3, age = $4, breed = $5, size_kg = $6, avg_walk_time_minutes = $7,
-		    feeding_permissions = $8, special_needs = $9, vaccination_info = $10,
+		SET name = $3, breed = $4, sex = $5, birth_date = $6,
+		    size = $7, energy_level = $8, leash_behavior = $9, temperament = $10,
+		    is_reactive = $11, is_escape_artist = $12,
+		    avg_walk_time_minutes = $13,
+		    feeding_permissions = $14, special_needs = $15, vaccination_info = $16, other_notes = $17,
 		    updated_at = now()
 		WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
 		RETURNING avatar_path, created_at, updated_at
@@ -105,8 +114,10 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Dog, 
 	a := params.Attributes
 	err := r.db.GetContext(ctx, &row, query,
 		params.DogID, params.OwnerID,
-		a.Name, a.Age, a.Breed, a.SizeKg, a.AvgWalkTimeMinutes,
-		a.FeedingPermissions, a.SpecialNeeds, a.VaccinationInfo,
+		a.Name, a.Breed, a.Sex, a.BirthDate,
+		a.Size, a.EnergyLevel, a.LeashBehavior, a.Temperament, a.IsReactive, a.IsEscapeArtist,
+		a.AvgWalkTimeMinutes,
+		a.FeedingPermissions, a.SpecialNeeds, a.VaccinationInfo, a.OtherNotes,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -158,8 +169,10 @@ func (r *sqlxRepository) SetAvatarPath(ctx context.Context, ownerID, id int64, p
 		FROM dogs AS old
 		WHERE d.id = old.id AND d.id = $1 AND d.owner_id = $2 AND d.deleted_at IS NULL
 		RETURNING old.avatar_path AS previous_avatar_path,
-		          d.name, d.age, d.breed, d.size_kg, d.avg_walk_time_minutes,
-		          d.feeding_permissions, d.special_needs, d.vaccination_info,
+		          d.name, d.breed, d.sex, d.birth_date,
+		          d.size, d.energy_level, d.leash_behavior, d.temperament,
+		          d.is_reactive, d.is_escape_artist, d.avg_walk_time_minutes,
+		          d.feeding_permissions, d.special_needs, d.vaccination_info, d.other_notes,
 		          d.created_at, d.updated_at
 	`
 

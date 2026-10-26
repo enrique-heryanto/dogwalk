@@ -14,13 +14,20 @@ http:
     data: |
       {
         "name": "Paul",
-        "age": 4,
         "breed": "Shiba Inu",
-        "size_kg": 11,
+        "sex": "male",
+        "birth_date": "2023-04-15",
+        "size": "medium",
+        "energy_level": "very_high",
+        "leash_behavior": "lunges",
+        "temperament": "stubborn",
+        "is_reactive": true,
+        "is_escape_artist": true,
         "avg_walk_time_minutes": 45,
         "feeding_permissions": "No treats.",
-        "special_needs": "Pulls on the leash near cats.",
-        "vaccination_info": "Rabies and DHPP up to date (2026-03)."
+        "special_needs": "",
+        "vaccination_info": "Rabies and DHPP up to date (2026-03).",
+        "other_notes": "Easily triggered by cats."
       }
 
 docs: |
@@ -35,5 +42,6 @@ docs: |
   ## Errors
   - `400 malformed_request`
   - `422 validation_failed`
+  - `422 invalid_birth_date`
   - `401 unauthenticated`
   - `404 dog_not_found` - see Get Dog.

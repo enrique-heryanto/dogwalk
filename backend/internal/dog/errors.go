@@ -11,3 +11,7 @@ func errUnauthenticated() *apperr.Error {
 func errDogNotFound() *apperr.Error {
 	return apperr.NotFound("dog_not_found", "dog not found")
 }
+
+func errInvalidBirthDate() *apperr.Error {
+	return apperr.Validation("invalid_birth_date", "birth_date cannot be in the future")
+}

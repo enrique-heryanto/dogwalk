@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"dogwalk/pkg/apperr"
+	"dogwalk/pkg/clock"
 	"dogwalk/pkg/imageupload"
 )
 
@@ -59,13 +60,26 @@ type UploadAvatarParams struct {
 type Service struct {
 	repo  Repository
 	store AvatarStore
+	clock clock.Clock
 }
 
-func NewService(repo Repository, store AvatarStore) *Service {
-	return &Service{repo: repo, store: store}
+func NewService(repo Repository, store AvatarStore, clock clock.Clock) *Service {
+	return &Service{repo: repo, store: store, clock: clock}
+}
+
+// validateAttributes covers the rules binding tags can't express.
+func (s *Service) validateAttributes(a Attributes) error {
+	if a.BirthDate.After(s.clock.Now()) {
+		return errInvalidBirthDate()
+	}
+	return nil
 }
 
 func (s *Service) Create(ctx context.Context, params CreateParams) (Dog, error) {
+	if err := s.validateAttributes(params.Attributes); err != nil {
+		return Dog{}, err
+	}
+
 	d, err := s.repo.Create(ctx, NewDog{
 		OwnerID:    params.OwnerID,
 		Attributes: params.Attributes,
@@ -99,6 +113,10 @@ func (s *Service) Get(ctx context.Context, ownerID, dogID int64) (Dog, error) {
 }
 
 func (s *Service) Update(ctx context.Context, params UpdateParams) (Dog, error) {
+	if err := s.validateAttributes(params.Attributes); err != nil {
+		return Dog{}, err
+	}
+
 	d, err := s.repo.Update(ctx, params)
 	if err != nil {
 		if errors.Is(err, ErrDogNotFound) {

@@ -39,7 +39,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 
 	authService := auth.NewService(auth.NewRepository(db), cfg.JWTSecret, cfg.JWTTTL)
 	userService := user.NewService(user.NewRepository(db), avatarStore)
-	dogService := dog.NewService(dog.NewRepository(db), avatarStore)
+	dogService := dog.NewService(dog.NewRepository(db), avatarStore, clock.Real{})
 
 	stripeProvider := payment.NewStripeProvider(payment.StripeOptions{
 		SecretKey:       cfg.Stripe.SecretKey,
