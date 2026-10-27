@@ -1,6 +1,7 @@
 # Dogwalk API contract
 
-Covers every route currently registered in `internal/app.Wire`. Base URL is
+Covers every route currently registered in `internal/app.Wire`, plus the
+planned walker profile routes (§4, marked **not implemented yet**). Base URL is
 `http://localhost:8080` locally; every route below is under `/api/v1` unless
 noted.
 
@@ -12,6 +13,9 @@ noted.
 | PUT | `/me` | cookie | any | 200 |
 | POST | `/me/avatar` | cookie | any | 200 |
 | DELETE | `/me/avatar` | cookie | any | 200 |
+| POST | `/me/walker-profile` | cookie | any | 201 |
+| GET | `/me/walker-profile` | cookie | any | 200 |
+| PUT | `/me/walker-profile` | cookie | any | 200 |
 | POST | `/dogs` | cookie | any | 201 |
 | GET | `/dogs` | cookie | any | 200 |
 | GET | `/dogs/:id` | cookie | any | 200 |
@@ -91,7 +95,7 @@ Every JSON-body route reports field failures the same way:
 
 - `field` is the JSON field name.
 - `code` is the rule that failed: `required`, `email`, `min`, `max`, `gt`,
-  `eqfield`, `oneof`, `datetime`.
+  `eqfield`, `oneof`, `datetime`, `unique`.
 - `param` is the rule's argument (`"8"`, `"100"`, a sibling JSON field
   name for `eqfield`, the space-separated allowed values for `oneof`, the
   expected layout for `datetime`); omitted when the rule has none.
@@ -327,7 +331,143 @@ Clears the avatar (idempotent — succeeds even when none is set).
 
 ---
 
-## 4. Dogs
+## 4. Walker profile (`/me/walker-profile`) — not implemented yet
+
+All routes: auth required, any role. Operate on the caller only.
+
+A walker profile is optional and one-to-one with the user: nobody has one
+after registering, and a user creates at most one. It holds what walker
+matchmaking filters on. Creating one does **not** change the user's role
+(it stays `pet-owner`), and `/bookings/:id/accept` and `/reject` still check
+for role `walker`. How a user switches into walking (an "accepting walks"
+flag or a role switch) is still undecided.
+
+The walker's name, phone and avatar stay on the profile (`/me`); this
+resource only holds the walker-specific fields.
+
+### Walker profile object
+
+```json
+{
+  "user_id": 1,
+  "latitude": -6.21,
+  "longitude": 106.82,
+  "service_radius_km": 10,
+  "accepted_sizes": ["small", "medium"],
+  "accepted_energy_levels": ["low", "moderate", "high"],
+  "handled_leash_behaviors": ["calm", "pulls"],
+  "handled_temperaments": ["independent", "stubborn"],
+  "accepted_age_groups": ["young", "adult"],
+  "handles_reactive_dogs": false,
+  "handles_escape_artists": true,
+  "created_at": "2026-10-28T10:00:00Z",
+  "updated_at": "2026-10-28T10:00:00Z"
+}
+```
+
+Each list field corresponds to a dog field (§5): matchmaking keeps a walker
+when the dog's value is in the walker's list. `handled_temperaments` only
+affects ranking, never filters a walker out, so it may be empty.
+`handles_reactive_dogs` / `handles_escape_artists` only matter when the dog
+is reactive / an escape artist.
+
+| Walker field | Dog field | Matchmaking use |
+|---|---|---|
+| `latitude`, `longitude`, `service_radius_km` | booking pickup point | Filter: pickup within the walker's radius |
+| `accepted_sizes` | `size` | Filter |
+| `accepted_energy_levels` | `energy_level` | Filter |
+| `handled_leash_behaviors` | `leash_behavior` | Filter |
+| `accepted_age_groups` | age group from `birth_date` | Filter |
+| `handles_reactive_dogs` | `is_reactive` | Filter, only when the dog is reactive |
+| `handles_escape_artists` | `is_escape_artist` | Filter, only when the dog is one |
+| `handled_temperaments` | `temperament` | Ranking only |
+
+These are search filters, not booking rules: creating a booking doesn't
+re-check them (the walker can still reject the booking).
+
+### Walker profile request body (create and update)
+
+Update is a **full replace**: send every field both times.
+
+| Field | Type | Rules |
+|---|---|---|
+| `latitude` | number | required (present, not `null`), −90 … 90 |
+| `longitude` | number | required (present, not `null`), −180 … 180 |
+| `service_radius_km` | integer | required, 1 … 50 |
+| `accepted_sizes` | string[] | required, ≥ 1 item, no duplicates, each one of `toy`, `small`, `medium`, `large`, `giant` |
+| `accepted_energy_levels` | string[] | required, ≥ 1 item, no duplicates, each one of `low`, `moderate`, `high`, `very_high` |
+| `handled_leash_behaviors` | string[] | required, ≥ 1 item, no duplicates, each one of `calm`, `pulls`, `lunges`, `reactive` |
+| `handled_temperaments` | string[] | required (present, not `null`), `[]` allowed, no duplicates, each one of `independent`, `stubborn`, `aloof` |
+| `accepted_age_groups` | string[] | required, ≥ 1 item, no duplicates, each one of `young`, `adult`, `senior` |
+| `handles_reactive_dogs` | boolean | required (present, not `null`); `false` is valid |
+| `handles_escape_artists` | boolean | required (present, not `null`); `false` is valid |
+
+```json
+{
+  "latitude": -6.21,
+  "longitude": 106.82,
+  "service_radius_km": 10,
+  "accepted_sizes": ["small", "medium"],
+  "accepted_energy_levels": ["low", "moderate", "high"],
+  "handled_leash_behaviors": ["calm", "pulls"],
+  "handled_temperaments": ["independent", "stubborn"],
+  "accepted_age_groups": ["young", "adult"],
+  "handles_reactive_dogs": false,
+  "handles_escape_artists": true
+}
+```
+
+Validation codes per field: `required`, `min`/`max` (`latitude`,
+`longitude`, `service_radius_km`), `min` with `param: "1"` (a list sent as
+`[]` where at least one item is required), `unique` (a list with
+duplicates), `oneof` (an unknown list item). A bad list item is reported
+against the item's index, e.g.:
+
+```json
+{ "field": "accepted_sizes[1]", "code": "oneof", "param": "toy small medium large giant" }
+```
+
+### POST `/me/walker-profile`
+
+Creates the caller's walker profile.
+
+**201 Created** → `{ "data": <WalkerProfile> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | |
+| 409 | `walker_profile_exists` | The caller already has a walker profile; use `PUT` |
+| 500 | `walker_profile_create_failed` | |
+
+### GET `/me/walker-profile`
+
+**200 OK** → `{ "data": <WalkerProfile> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `walker_profile_not_found` | The caller hasn't created one yet |
+| 500 | `walker_profile_read_failed` | |
+
+### PUT `/me/walker-profile`
+
+Full replace of the caller's walker profile.
+
+**200 OK** → `{ "data": <WalkerProfile> }`
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | Checked before the profile is looked up |
+| 404 | `walker_profile_not_found` | The caller hasn't created one yet; use `POST` |
+| 500 | `walker_profile_update_failed` | |
+
+---
+
+## 5. Dogs
 
 All routes: auth required, any role. A caller only ever sees their own,
 non-deleted dogs — another owner's dog, a deleted dog, a missing id and a
@@ -492,7 +632,7 @@ bad image on a missing dog reports the image error.
 
 ---
 
-## 5. Bookings
+## 6. Bookings
 
 ### Lifecycle
 
@@ -736,7 +876,7 @@ Declines a paid booking; the owner is refunded. No request body.
 
 ---
 
-## 6. Payment webhook (server-to-server)
+## 7. Payment webhook (server-to-server)
 
 ### POST `/webhooks/payments/:provider`
 
@@ -769,7 +909,7 @@ by the provider's signature. Only `stripe` is registered today
 
 ---
 
-## 7. Static files
+## 8. Static files
 
 ### GET `/uploads/<path>`
 
@@ -791,11 +931,13 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
+| `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile` (planned) |
 | `dog_not_found` | 404 | `/dogs/:id*`, booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
 | `walker_not_found` | 404 | Booking create |
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |
+| `walker_profile_exists` | 409 | `POST /me/walker-profile` (planned) |
 | `pending_review` | 409 | Booking create, accept (not active yet) |
 | `walker_out_of_range` | 409 | Booking create |
 | `walker_unavailable` | 409 | Booking create |
