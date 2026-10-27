@@ -251,11 +251,19 @@ All routes: auth required, any role. Operate on the caller only.
   "name": "Budi",
   "email": "owner@example.com",
   "phone": "+6281234567890",
-  "avatar_url": "/uploads/avatars/3f9c...e1.jpg"
+  "avatar_url": "/uploads/avatars/3f9c...e1.jpg",
+  "address": "Jl. Sudirman 1, Jakarta",
+  "latitude": -6.21,
+  "longitude": 106.82
 }
 ```
 
-`avatar_url` is `null` when no avatar is set.
+`avatar_url` is `null` when no avatar is set. `address`, `latitude` and
+`longitude` are the user's location (**not implemented yet**): all three are
+set, or all three are `null` (a new account has no location). It's the only
+location a user has: a walker's service area is a circle around it (see
+`service_radius_km`, §4). Owners don't need one, since every booking carries
+its own pickup point.
 
 ### GET `/me`
 
@@ -269,7 +277,8 @@ All routes: auth required, any role. Operate on the caller only.
 
 ### PUT `/me`
 
-Full replace of the editable fields. Email isn't editable here.
+Full replace of the editable fields. Email isn't editable here. The location
+fields are **not implemented yet**.
 
 **Request** — `application/json`
 
@@ -277,9 +286,23 @@ Full replace of the editable fields. Email isn't editable here.
 |---|---|---|
 | `name` | string | required, max 100 chars |
 | `phone` | string | required, max 32 chars |
+| `address` | string \| null | optional, non-empty, max 500 chars |
+| `latitude` | number \| null | optional, −90 … 90 |
+| `longitude` | number \| null | optional, −180 … 180 |
+
+The location is all-or-nothing: send all three to set it, or omit/`null`
+all three to clear it (full replace, so leaving them out clears a stored
+location). Sending only some of them → `422 location_incomplete`. A caller
+with a walker profile can't clear it → `409 location_required`.
 
 ```json
-{ "name": "Budi Santoso", "phone": "+6281234567890" }
+{
+  "name": "Budi Santoso",
+  "phone": "+6281234567890",
+  "address": "Jl. Sudirman 1, Jakarta",
+  "latitude": -6.21,
+  "longitude": 106.82
+}
 ```
 
 **200 OK** → `{ "data": <Profile> }`
@@ -288,7 +311,9 @@ Full replace of the editable fields. Email isn't editable here.
 |---|---|---|
 | 400 | `malformed_request` | |
 | 401 | `unauthenticated` | |
-| 422 | `validation_failed` | `required` / `max` on `name`, `phone` |
+| 422 | `validation_failed` | `required` / `max` on `name`, `phone`; `min` / `max` on `address`, `latitude`, `longitude` |
+| 422 | `location_incomplete` | Some but not all of `address`, `latitude`, `longitude` sent (no `details`) |
+| 409 | `location_required` | Location cleared while the caller has a walker profile |
 | 404 | `profile_not_found` | |
 | 500 | `profile_update_failed` | |
 
@@ -342,16 +367,18 @@ matchmaking filters on. Creating one does **not** change the user's role
 for role `walker`. How a user switches into walking (an "accepting walks"
 flag or a role switch) is still undecided.
 
-The walker's name, phone and avatar stay on the profile (`/me`); this
-resource only holds the walker-specific fields.
+The walker's name, phone, avatar and **location** stay on the profile
+(`/me`); this resource only holds the walker-specific fields. A walker has
+no separate location: the service area is a `service_radius_km` circle around
+the user's own `latitude`/`longitude`. So a walker profile can only be
+created once the user has set a location, and that location can't be
+cleared while the walker profile exists.
 
 ### Walker profile object
 
 ```json
 {
   "user_id": 1,
-  "latitude": -6.21,
-  "longitude": 106.82,
   "service_radius_km": 10,
   "accepted_sizes": ["small", "medium"],
   "accepted_energy_levels": ["low", "moderate", "high"],
@@ -373,7 +400,7 @@ is reactive / an escape artist.
 
 | Walker field | Dog field | Matchmaking use |
 |---|---|---|
-| `latitude`, `longitude`, `service_radius_km` | booking pickup point | Filter: pickup within the walker's radius |
+| `service_radius_km` (around the user's location from `/me`) | booking pickup point | Filter: pickup within the walker's radius |
 | `accepted_sizes` | `size` | Filter |
 | `accepted_energy_levels` | `energy_level` | Filter |
 | `handled_leash_behaviors` | `leash_behavior` | Filter |
@@ -391,8 +418,6 @@ Update is a **full replace**: send every field both times.
 
 | Field | Type | Rules |
 |---|---|---|
-| `latitude` | number | required (present, not `null`), −90 … 90 |
-| `longitude` | number | required (present, not `null`), −180 … 180 |
 | `service_radius_km` | integer | required, 1 … 50 |
 | `accepted_sizes` | string[] | required, ≥ 1 item, no duplicates, each one of `toy`, `small`, `medium`, `large`, `giant` |
 | `accepted_energy_levels` | string[] | required, ≥ 1 item, no duplicates, each one of `low`, `moderate`, `high`, `very_high` |
@@ -404,8 +429,6 @@ Update is a **full replace**: send every field both times.
 
 ```json
 {
-  "latitude": -6.21,
-  "longitude": 106.82,
   "service_radius_km": 10,
   "accepted_sizes": ["small", "medium"],
   "accepted_energy_levels": ["low", "moderate", "high"],
@@ -417,8 +440,8 @@ Update is a **full replace**: send every field both times.
 }
 ```
 
-Validation codes per field: `required`, `min`/`max` (`latitude`,
-`longitude`, `service_radius_km`), `min` with `param: "1"` (a list sent as
+Validation codes per field: `required`, `min`/`max`
+(`service_radius_km`), `min` with `param: "1"` (a list sent as
 `[]` where at least one item is required), `unique` (a list with
 duplicates), `oneof` (an unknown list item). A bad list item is reported
 against the item's index, e.g.:
@@ -439,6 +462,7 @@ Creates the caller's walker profile.
 | 401 | `unauthenticated` | |
 | 422 | `validation_failed` | |
 | 409 | `walker_profile_exists` | The caller already has a walker profile; use `PUT` |
+| 409 | `location_required` | The caller hasn't set a location in `PUT /me` yet |
 | 500 | `walker_profile_create_failed` | |
 
 ### GET `/me/walker-profile`
@@ -938,6 +962,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |
 | `walker_profile_exists` | 409 | `POST /me/walker-profile` (planned) |
+| `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` (planned) |
 | `pending_review` | 409 | Booking create, accept (not active yet) |
 | `walker_out_of_range` | 409 | Booking create |
 | `walker_unavailable` | 409 | Booking create |
@@ -950,6 +975,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `acceptance_window_expired` | 409 | Accept, reject |
 | `validation_failed` | 422 | Any JSON body route (has `details`) |
 | `invalid_schedule` | 422 | Booking create |
+| `location_incomplete` | 422 | `PUT /me` (planned) |
 | `avatar_required` | 422 | Avatar uploads |
 | `avatar_too_large` | 422 | Avatar uploads |
 | `avatar_empty` | 422 | Avatar uploads |
