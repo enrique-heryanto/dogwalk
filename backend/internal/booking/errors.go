@@ -21,6 +21,10 @@ func errWalkerNotFound() *apperr.Error {
 	return apperr.NotFound("walker_not_found", "walker not found")
 }
 
+func errSelfBooking() *apperr.Error {
+	return apperr.Validation("self_booking", "you can't book a walk with yourself")
+}
+
 func errInvalidSchedule(err error) *apperr.Error {
 	return apperr.Validation("invalid_schedule", err.Error())
 }

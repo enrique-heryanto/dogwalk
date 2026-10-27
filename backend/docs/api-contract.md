@@ -789,6 +789,7 @@ After paying, the provider redirects to
 | 403 | `forbidden_role` | Caller is a walker |
 | 400 | `malformed_request` | Bad JSON, wrong types, non-RFC 3339 `scheduled_at` |
 | 422 | `validation_failed` | Field rules above |
+| 422 | `self_booking` | `walker_id` is the caller's own id (no `details`). Can't happen yet, since only pet-owners book and only walkers are bookable |
 | 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 30 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
 | 409 | `pending_review` | Caller owes a post-walk review (stubbed — never fires yet) |
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
@@ -974,6 +975,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `booking_not_pending` | 409 | Accept, reject |
 | `acceptance_window_expired` | 409 | Accept, reject |
 | `validation_failed` | 422 | Any JSON body route (has `details`) |
+| `self_booking` | 422 | Booking create |
 | `invalid_schedule` | 422 | Booking create |
 | `location_incomplete` | 422 | `PUT /me` (planned) |
 | `avatar_required` | 422 | Avatar uploads |

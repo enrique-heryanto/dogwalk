@@ -169,6 +169,12 @@ func NewService(d Deps) *Service {
 // without it, two bookings arriving together could both find the slot free
 // before either inserted.
 func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, error) {
+	// Roles keep this from happening today (only pet-owners book, only
+	// walkers are bookable), but a user may soon be both.
+	if p.WalkerID == p.OwnerID {
+		return Booking{}, "", errSelfBooking()
+	}
+
 	if err := schedule.Validate(s.clock.Now(), p.ScheduledAt); err != nil {
 		return Booking{}, "", errInvalidSchedule(err)
 	}
