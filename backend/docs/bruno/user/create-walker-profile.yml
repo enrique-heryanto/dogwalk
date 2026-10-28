@@ -1,0 +1,77 @@
+info:
+  name: Create Walker Profile
+  type: http
+  seq: 5
+
+http:
+  url: "{{base_url}}/api/v1/me/walker-profile"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "service_radius_km": 10,
+        "accepted_sizes": ["small", "medium"],
+        "accepted_energy_levels": ["low", "moderate", "high"],
+        "handled_leash_behaviors": ["calm", "pulls"],
+        "handled_temperaments": ["independent", "stubborn"],
+        "accepted_age_groups": ["young", "adult"],
+        "handles_reactive_dogs": false,
+        "handles_escape_artists": true
+      }
+
+docs: |
+  # Create Walker Profile
+
+  Gives the signed-in user a walker profile (one per user). It holds the
+  matchmaking fields; the user's role is unchanged.
+
+  There's no location in the body: the service area is a
+  `service_radius_km` circle around the user's own `latitude`/`longitude`,
+  so the user must have a location first (`409 location_required`). There's
+  no endpoint to set it yet, so set it in the DB to try this out.
+
+  Every field is required:
+  - `service_radius_km` - integer, 1-50.
+  - `accepted_sizes` - `toy` | `small` | `medium` | `large` | `giant`.
+  - `accepted_energy_levels` - `low` | `moderate` | `high` | `very_high`.
+  - `handled_leash_behaviors` - `calm` | `pulls` | `lunges` | `reactive`.
+  - `handled_temperaments` - `independent` | `stubborn` | `aloof`. Ranking
+    only, so `[]` is allowed.
+  - `accepted_age_groups` - `young` | `adult` | `senior`.
+  - `handles_reactive_dogs`, `handles_escape_artists` - boolean, present
+    (`false` is fine).
+
+  Every list except `handled_temperaments` needs at least one value, and no
+  list may repeat a value.
+
+  ## Success `201`
+  ```json
+  {
+    "data": {
+      "user_id": 1,
+      "service_radius_km": 10,
+      "accepted_sizes": ["small", "medium"],
+      "accepted_energy_levels": ["low", "moderate", "high"],
+      "handled_leash_behaviors": ["calm", "pulls"],
+      "handled_temperaments": ["independent", "stubborn"],
+      "accepted_age_groups": ["young", "adult"],
+      "handles_reactive_dogs": false,
+      "handles_escape_artists": true,
+      "created_at": "2026-10-28T10:00:00Z",
+      "updated_at": "2026-10-28T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
+  - `422 validation_failed` - `details` lists one `{field, code, param?}` entry
+    per failed field; a bad list item is reported by index
+    (`accepted_sizes[1]`, code `oneof`).
+  - `401 unauthenticated`
+  - `409 walker_profile_exists` - the user already has one.
+  - `409 location_required` - the user has no location set.

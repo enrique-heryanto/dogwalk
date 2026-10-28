@@ -4,11 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
 
 var ErrProfileNotFound = errors.New("profile not found")
+
+var (
+	// ErrWalkerProfileExists is returned when the user already has a walker
+	// profile (walker_profiles.user_id is the primary key).
+	ErrWalkerProfileExists = errors.New("walker profile already exists")
+	// ErrLocationRequired is returned when the user has no location to center
+	// the walker's service area on.
+	ErrLocationRequired = errors.New("location required")
+)
 
 type sqlxRepository struct {
 	db *sqlx.DB
@@ -94,4 +105,56 @@ func (r *sqlxRepository) SetAvatarPath(ctx context.Context, userID int64, path *
 		Phone:      row.Phone,
 		AvatarPath: path,
 	}, row.Previous, nil
+}
+
+func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerProfile) (WalkerProfile, error) {
+	// Selecting from users makes the location check part of the insert, so a
+	// user without a location inserts nothing. FOR SHARE holds the users row
+	// until commit: clearing the location (PUT /me) must lock that row too, so
+	// it either waits for this insert and then sees the profile, or commits
+	// first and this re-checks the WHERE against the cleared row.
+	//
+	// A users row that doesn't exist also inserts nothing; with no account
+	// deletion that only happens for a token outliving its user, and reporting
+	// it as location_required is harmless.
+	const query = `
+		INSERT INTO walker_profiles (
+			user_id, service_radius_km,
+			accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
+			handled_temperaments, accepted_age_groups,
+			handles_reactive_dogs, handles_escape_artists
+		)
+		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9
+		FROM users
+		WHERE id = $1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+		FOR SHARE
+		RETURNING created_at, updated_at
+	`
+
+	var row struct {
+		CreatedAt time.Time `db:"created_at"`
+		UpdatedAt time.Time `db:"updated_at"`
+	}
+	err := r.db.GetContext(ctx, &row, query,
+		w.UserID, w.ServiceRadiusKm,
+		w.AcceptedSizes, w.AcceptedEnergyLevels, w.HandledLeashBehaviors,
+		w.HandledTemperaments, w.AcceptedAgeGroups,
+		w.HandlesReactiveDogs, w.HandlesEscapeArtists,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return WalkerProfile{}, ErrLocationRequired
+		}
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
+			return WalkerProfile{}, ErrWalkerProfileExists
+		}
+		return WalkerProfile{}, err
+	}
+
+	return WalkerProfile{
+		UserID:           w.UserID,
+		WalkerAttributes: w.WalkerAttributes,
+		CreatedAt:        row.CreatedAt,
+		UpdatedAt:        row.UpdatedAt,
+	}, nil
 }

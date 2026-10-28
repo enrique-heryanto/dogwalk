@@ -1,7 +1,8 @@
 # Dogwalk API contract
 
 Covers every route currently registered in `internal/app.Wire`, plus the
-planned walker profile routes (§4, marked **not implemented yet**). Base URL is
+planned routes marked **not implemented yet** (`GET`/`PUT /me/walker-profile`,
+the location fields on `/me`). Base URL is
 `http://localhost:8080` locally; every route below is under `/api/v1` unless
 noted.
 
@@ -14,8 +15,8 @@ noted.
 | POST | `/me/avatar` | cookie | any | 200 |
 | DELETE | `/me/avatar` | cookie | any | 200 |
 | POST | `/me/walker-profile` | cookie | any | 201 |
-| GET | `/me/walker-profile` | cookie | any | 200 |
-| PUT | `/me/walker-profile` | cookie | any | 200 |
+| GET | `/me/walker-profile` (not implemented yet) | cookie | any | 200 |
+| PUT | `/me/walker-profile` (not implemented yet) | cookie | any | 200 |
 | POST | `/dogs` | cookie | any | 201 |
 | GET | `/dogs` | cookie | any | 200 |
 | GET | `/dogs/:id` | cookie | any | 200 |
@@ -356,7 +357,7 @@ Clears the avatar (idempotent — succeeds even when none is set).
 
 ---
 
-## 4. Walker profile (`/me/walker-profile`) — not implemented yet
+## 4. Walker profile (`/me/walker-profile`)
 
 All routes: auth required, any role. Operate on the caller only.
 
@@ -465,7 +466,7 @@ Creates the caller's walker profile.
 | 409 | `location_required` | The caller hasn't set a location in `PUT /me` yet |
 | 500 | `walker_profile_create_failed` | |
 
-### GET `/me/walker-profile`
+### GET `/me/walker-profile` — not implemented yet
 
 **200 OK** → `{ "data": <WalkerProfile> }`
 
@@ -475,7 +476,7 @@ Creates the caller's walker profile.
 | 404 | `walker_profile_not_found` | The caller hasn't created one yet |
 | 500 | `walker_profile_read_failed` | |
 
-### PUT `/me/walker-profile`
+### PUT `/me/walker-profile` — not implemented yet
 
 Full replace of the caller's walker profile.
 
@@ -962,7 +963,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `walker_not_found` | 404 | Booking create |
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |
-| `walker_profile_exists` | 409 | `POST /me/walker-profile` (planned) |
+| `walker_profile_exists` | 409 | `POST /me/walker-profile` |
 | `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` (planned) |
 | `pending_review` | 409 | Booking create, accept (not active yet) |
 | `walker_out_of_range` | 409 | Booking create |

@@ -19,6 +19,9 @@ type Repository interface {
 	// SetAvatarPath stores path (nil clears the avatar) and also reports the
 	// path it replaced, so the caller can delete the file that's now unused.
 	SetAvatarPath(ctx context.Context, userID int64, path *string) (Profile, *string, error)
+	// CreateWalkerProfile fails with ErrLocationRequired when the user has no
+	// location, checked in the same statement as the insert.
+	CreateWalkerProfile(ctx context.Context, w NewWalkerProfile) (WalkerProfile, error)
 }
 
 // AvatarStore is the slice of internal/platform/storage this domain needs.
@@ -31,6 +34,11 @@ type UpdateParams struct {
 	UserID int64
 	Name   string
 	Phone  string
+}
+
+type CreateWalkerProfileParams struct {
+	UserID int64
+	WalkerAttributes
 }
 
 type UploadAvatarParams struct {
@@ -128,4 +136,24 @@ func (s *Service) deleteAvatarFile(ctx context.Context, relPath *string) {
 	if err := s.store.Delete(ctx, *relPath); err != nil {
 		log.Printf("avatar cleanup failed for %q: %v", *relPath, err)
 	}
+}
+
+// CreateWalkerProfile gives the user a walker profile. It doesn't change the
+// user's role.
+func (s *Service) CreateWalkerProfile(ctx context.Context, params CreateWalkerProfileParams) (WalkerProfile, error) {
+	w, err := s.repo.CreateWalkerProfile(ctx, NewWalkerProfile{
+		UserID:           params.UserID,
+		WalkerAttributes: params.WalkerAttributes,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrWalkerProfileExists):
+			return WalkerProfile{}, errWalkerProfileExists()
+		case errors.Is(err, ErrLocationRequired):
+			return WalkerProfile{}, errLocationRequired()
+		}
+		return WalkerProfile{}, apperr.Internal("walker_profile_create_failed", "could not create the walker profile", err)
+	}
+
+	return w, nil
 }

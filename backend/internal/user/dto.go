@@ -1,5 +1,7 @@
 package user
 
+import "time"
+
 // avatarURLPrefix must match the static mount in internal/app.
 const avatarURLPrefix = "/uploads/"
 
@@ -30,4 +32,64 @@ func newProfileResponse(p Profile) ProfileResponse {
 	}
 
 	return res
+}
+
+// WalkerProfileRequest is the walker profile body. Every list except
+// handled_temperaments (ranking only) needs at least one value; `required` on
+// a slice only rejects a missing/null list, so `[]` is valid there. The
+// boolean pointers let `required` mean "present", so false is accepted.
+type WalkerProfileRequest struct {
+	ServiceRadiusKm       int      `json:"service_radius_km" binding:"required,min=1,max=50"`
+	AcceptedSizes         []string `json:"accepted_sizes" binding:"required,min=1,unique,dive,oneof=toy small medium large giant"`
+	AcceptedEnergyLevels  []string `json:"accepted_energy_levels" binding:"required,min=1,unique,dive,oneof=low moderate high very_high"`
+	HandledLeashBehaviors []string `json:"handled_leash_behaviors" binding:"required,min=1,unique,dive,oneof=calm pulls lunges reactive"`
+	HandledTemperaments   []string `json:"handled_temperaments" binding:"required,unique,dive,oneof=independent stubborn aloof"`
+	AcceptedAgeGroups     []string `json:"accepted_age_groups" binding:"required,min=1,unique,dive,oneof=young adult senior"`
+	HandlesReactiveDogs   *bool    `json:"handles_reactive_dogs" binding:"required"`
+	HandlesEscapeArtists  *bool    `json:"handles_escape_artists" binding:"required"`
+}
+
+// attributes is only safe to call after binding succeeded, which guarantees
+// every pointer is non-nil.
+func (r WalkerProfileRequest) attributes() WalkerAttributes {
+	return WalkerAttributes{
+		ServiceRadiusKm:       r.ServiceRadiusKm,
+		AcceptedSizes:         r.AcceptedSizes,
+		AcceptedEnergyLevels:  r.AcceptedEnergyLevels,
+		HandledLeashBehaviors: r.HandledLeashBehaviors,
+		HandledTemperaments:   r.HandledTemperaments,
+		AcceptedAgeGroups:     r.AcceptedAgeGroups,
+		HandlesReactiveDogs:   *r.HandlesReactiveDogs,
+		HandlesEscapeArtists:  *r.HandlesEscapeArtists,
+	}
+}
+
+type WalkerProfileResponse struct {
+	UserID                int64     `json:"user_id"`
+	ServiceRadiusKm       int       `json:"service_radius_km"`
+	AcceptedSizes         []string  `json:"accepted_sizes"`
+	AcceptedEnergyLevels  []string  `json:"accepted_energy_levels"`
+	HandledLeashBehaviors []string  `json:"handled_leash_behaviors"`
+	HandledTemperaments   []string  `json:"handled_temperaments"`
+	AcceptedAgeGroups     []string  `json:"accepted_age_groups"`
+	HandlesReactiveDogs   bool      `json:"handles_reactive_dogs"`
+	HandlesEscapeArtists  bool      `json:"handles_escape_artists"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+func newWalkerProfileResponse(w WalkerProfile) WalkerProfileResponse {
+	return WalkerProfileResponse{
+		UserID:                w.UserID,
+		ServiceRadiusKm:       w.ServiceRadiusKm,
+		AcceptedSizes:         w.AcceptedSizes,
+		AcceptedEnergyLevels:  w.AcceptedEnergyLevels,
+		HandledLeashBehaviors: w.HandledLeashBehaviors,
+		HandledTemperaments:   w.HandledTemperaments,
+		AcceptedAgeGroups:     w.AcceptedAgeGroups,
+		HandlesReactiveDogs:   w.HandlesReactiveDogs,
+		HandlesEscapeArtists:  w.HandlesEscapeArtists,
+		CreatedAt:             w.CreatedAt,
+		UpdatedAt:             w.UpdatedAt,
+	}
 }
