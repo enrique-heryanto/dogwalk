@@ -28,7 +28,8 @@ type WalkerAttributes struct {
 
 // WalkerProfile is a walker_profiles row, one-to-one with users. It has no
 // location of its own: the service area is ServiceRadiusKm around the user's
-// latitude/longitude.
+// latitude/longitude. Its list fields can't be scanned into directly; the
+// repository reads rows through walkerProfileRow.
 type WalkerProfile struct {
 	UserID int64 `db:"user_id"`
 	WalkerAttributes

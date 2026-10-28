@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -22,6 +24,57 @@ var (
 	// ErrWalkerProfileNotFound is returned when the user has no walker profile.
 	ErrWalkerProfileNotFound = errors.New("walker profile not found")
 )
+
+// textArray scans a TEXT[] column into a []string. Before Go 1.27,
+// database/sql can't: pgx's stdlib driver hands it the array's text form,
+// which only a pgtype.Map knows how to decode. A Map caches plans in plain
+// maps, so the shared one is guarded by a mutex.
+type textArray []string
+
+var (
+	arrayTypesMu sync.Mutex
+	arrayTypes   = pgtype.NewMap()
+)
+
+func (a *textArray) Scan(src any) error {
+	arrayTypesMu.Lock()
+	defer arrayTypesMu.Unlock()
+	return arrayTypes.SQLScanner((*[]string)(a)).Scan(src)
+}
+
+// walkerProfileRow is what a walker_profiles row scans into: WalkerProfile's
+// []string fields can't be scan targets themselves (see textArray).
+type walkerProfileRow struct {
+	UserID                int64     `db:"user_id"`
+	ServiceRadiusKm       int       `db:"service_radius_km"`
+	AcceptedSizes         textArray `db:"accepted_sizes"`
+	AcceptedEnergyLevels  textArray `db:"accepted_energy_levels"`
+	HandledLeashBehaviors textArray `db:"handled_leash_behaviors"`
+	HandledTemperaments   textArray `db:"handled_temperaments"`
+	AcceptedAgeGroups     textArray `db:"accepted_age_groups"`
+	HandlesReactiveDogs   bool      `db:"handles_reactive_dogs"`
+	HandlesEscapeArtists  bool      `db:"handles_escape_artists"`
+	CreatedAt             time.Time `db:"created_at"`
+	UpdatedAt             time.Time `db:"updated_at"`
+}
+
+func (r walkerProfileRow) walkerProfile() WalkerProfile {
+	return WalkerProfile{
+		UserID: r.UserID,
+		WalkerAttributes: WalkerAttributes{
+			ServiceRadiusKm:       r.ServiceRadiusKm,
+			AcceptedSizes:         r.AcceptedSizes,
+			AcceptedEnergyLevels:  r.AcceptedEnergyLevels,
+			HandledLeashBehaviors: r.HandledLeashBehaviors,
+			HandledTemperaments:   r.HandledTemperaments,
+			AcceptedAgeGroups:     r.AcceptedAgeGroups,
+			HandlesReactiveDogs:   r.HandlesReactiveDogs,
+			HandlesEscapeArtists:  r.HandlesEscapeArtists,
+		},
+		CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt,
+	}
+}
 
 type sqlxRepository struct {
 	db *sqlx.DB
@@ -199,4 +252,26 @@ func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateW
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
 	}, nil
+}
+
+func (r *sqlxRepository) GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error) {
+	const query = `
+		SELECT user_id, service_radius_km,
+		       accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
+		       handled_temperaments, accepted_age_groups,
+		       handles_reactive_dogs, handles_escape_artists,
+		       created_at, updated_at
+		FROM walker_profiles
+		WHERE user_id = $1
+	`
+
+	var row walkerProfileRow
+	if err := r.db.GetContext(ctx, &row, query, userID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return WalkerProfile{}, ErrWalkerProfileNotFound
+		}
+		return WalkerProfile{}, err
+	}
+
+	return row.walkerProfile(), nil
 }

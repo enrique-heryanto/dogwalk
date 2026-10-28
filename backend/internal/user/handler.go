@@ -27,6 +27,7 @@ type ProfileService interface {
 	RemoveAvatar(ctx context.Context, userID int64) (Profile, error)
 	CreateWalkerProfile(ctx context.Context, params CreateWalkerProfileParams) (WalkerProfile, error)
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
+	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
 }
 
 type Handler struct {
@@ -44,6 +45,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/me", h.UpdateMe)
 	rg.POST("/me/avatar", middleware.MaxBodySize(maxAvatarBytes), h.UploadAvatar)
 	rg.DELETE("/me/avatar", h.DeleteAvatar)
+	rg.GET("/me/walker-profile", h.GetWalkerProfile)
 	rg.POST("/me/walker-profile", h.CreateWalkerProfile)
 	rg.PUT("/me/walker-profile", h.UpdateWalkerProfile)
 }
@@ -183,6 +185,22 @@ func (h *Handler) UpdateWalkerProfile(c *gin.Context) {
 		UserID:           userID,
 		WalkerAttributes: req.attributes(),
 	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newWalkerProfileResponse(w))
+}
+
+func (h *Handler) GetWalkerProfile(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	w, err := h.service.GetWalkerProfile(c.Request.Context(), userID)
 	if err != nil {
 		httpx.Error(c, err)
 		return

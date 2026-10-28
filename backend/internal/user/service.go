@@ -23,6 +23,7 @@ type Repository interface {
 	// location, checked in the same statement as the insert.
 	CreateWalkerProfile(ctx context.Context, w NewWalkerProfile) (WalkerProfile, error)
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
+	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
 }
 
 // AvatarStore is the slice of internal/platform/storage this domain needs.
@@ -172,6 +173,18 @@ func (s *Service) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerPr
 			return WalkerProfile{}, errWalkerProfileNotFound()
 		}
 		return WalkerProfile{}, apperr.Internal("walker_profile_update_failed", "could not update the walker profile", err)
+	}
+
+	return w, nil
+}
+
+func (s *Service) GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error) {
+	w, err := s.repo.GetWalkerProfile(ctx, userID)
+	if err != nil {
+		if errors.Is(err, ErrWalkerProfileNotFound) {
+			return WalkerProfile{}, errWalkerProfileNotFound()
+		}
+		return WalkerProfile{}, apperr.Internal("walker_profile_read_failed", "could not load the walker profile", err)
 	}
 
 	return w, nil

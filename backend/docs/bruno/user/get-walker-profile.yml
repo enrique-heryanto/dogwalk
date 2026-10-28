@@ -1,0 +1,37 @@
+info:
+  name: Get Walker Profile
+  type: http
+  seq: 7
+
+http:
+  url: "{{base_url}}/api/v1/me/walker-profile"
+  method: GET
+
+docs: |
+  # Get Walker Profile
+
+  Returns the signed-in user's walker profile. The service area centers on
+  the user's own location (`GET /api/v1/me`), which isn't repeated here.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "user_id": 1,
+      "service_radius_km": 10,
+      "accepted_sizes": ["small", "medium"],
+      "accepted_energy_levels": ["low", "moderate", "high"],
+      "handled_leash_behaviors": ["calm", "pulls"],
+      "handled_temperaments": [],
+      "accepted_age_groups": ["young", "adult"],
+      "handles_reactive_dogs": false,
+      "handles_escape_artists": true,
+      "created_at": "2026-10-28T10:00:00Z",
+      "updated_at": "2026-10-28T10:00:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 walker_profile_not_found` - the user hasn't created one yet.
