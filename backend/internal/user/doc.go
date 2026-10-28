@@ -11,7 +11,7 @@
 // is designed.
 //
 // Routes (all behind middleware.Auth): GET/PUT /api/v1/me,
-// POST/DELETE /api/v1/me/avatar, POST /api/v1/me/walker-profile. Planned: GET /api/v1/users/:id (public
+// POST/DELETE /api/v1/me/avatar, POST/PUT /api/v1/me/walker-profile. Planned: GET /api/v1/users/:id (public
 // profile with aggregated rating supplied by review through a
 // consumer-declared interface).
 //

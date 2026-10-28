@@ -22,6 +22,7 @@ type Repository interface {
 	// CreateWalkerProfile fails with ErrLocationRequired when the user has no
 	// location, checked in the same statement as the insert.
 	CreateWalkerProfile(ctx context.Context, w NewWalkerProfile) (WalkerProfile, error)
+	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
 }
 
 // AvatarStore is the slice of internal/platform/storage this domain needs.
@@ -37,6 +38,11 @@ type UpdateParams struct {
 }
 
 type CreateWalkerProfileParams struct {
+	UserID int64
+	WalkerAttributes
+}
+
+type UpdateWalkerProfileParams struct {
 	UserID int64
 	WalkerAttributes
 }
@@ -153,6 +159,19 @@ func (s *Service) CreateWalkerProfile(ctx context.Context, params CreateWalkerPr
 			return WalkerProfile{}, errLocationRequired()
 		}
 		return WalkerProfile{}, apperr.Internal("walker_profile_create_failed", "could not create the walker profile", err)
+	}
+
+	return w, nil
+}
+
+// UpdateWalkerProfile is a full replace of the user's walker profile.
+func (s *Service) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error) {
+	w, err := s.repo.UpdateWalkerProfile(ctx, params)
+	if err != nil {
+		if errors.Is(err, ErrWalkerProfileNotFound) {
+			return WalkerProfile{}, errWalkerProfileNotFound()
+		}
+		return WalkerProfile{}, apperr.Internal("walker_profile_update_failed", "could not update the walker profile", err)
 	}
 
 	return w, nil

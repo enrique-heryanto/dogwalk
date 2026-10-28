@@ -1,0 +1,46 @@
+info:
+  name: Update Walker Profile
+  type: http
+  seq: 6
+
+http:
+  url: "{{base_url}}/api/v1/me/walker-profile"
+  method: PUT
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "service_radius_km": 20,
+        "accepted_sizes": ["small", "medium", "large"],
+        "accepted_energy_levels": ["low", "moderate", "high", "very_high"],
+        "handled_leash_behaviors": ["calm", "pulls", "lunges"],
+        "handled_temperaments": [],
+        "accepted_age_groups": ["young", "adult", "senior"],
+        "handles_reactive_dogs": true,
+        "handles_escape_artists": true
+      }
+
+docs: |
+  # Update Walker Profile
+
+  Full replace: same body and rules as Create Walker Profile, every field
+  required. The service area still centers on the user's location, which
+  isn't part of this body.
+
+  Body validation runs before the profile is looked up, so an invalid body
+  gets `422` even when the user has no walker profile.
+
+  ## Success `200`
+  Returns the full updated walker profile, same shape as Create Walker
+  Profile. `created_at` is unchanged; `updated_at` moves forward.
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
+  - `422 validation_failed` - `details` lists one `{field, code, param?}` entry
+    per failed field.
+  - `401 unauthenticated`
+  - `404 walker_profile_not_found` - the user has no walker profile yet; use
+    Create Walker Profile.

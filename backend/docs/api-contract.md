@@ -1,7 +1,7 @@
 # Dogwalk API contract
 
 Covers every route currently registered in `internal/app.Wire`, plus the
-planned routes marked **not implemented yet** (`GET`/`PUT /me/walker-profile`,
+planned routes marked **not implemented yet** (`GET /me/walker-profile`,
 the location fields on `/me`). Base URL is
 `http://localhost:8080` locally; every route below is under `/api/v1` unless
 noted.
@@ -16,7 +16,7 @@ noted.
 | DELETE | `/me/avatar` | cookie | any | 200 |
 | POST | `/me/walker-profile` | cookie | any | 201 |
 | GET | `/me/walker-profile` (not implemented yet) | cookie | any | 200 |
-| PUT | `/me/walker-profile` (not implemented yet) | cookie | any | 200 |
+| PUT | `/me/walker-profile` | cookie | any | 200 |
 | POST | `/dogs` | cookie | any | 201 |
 | GET | `/dogs` | cookie | any | 200 |
 | GET | `/dogs/:id` | cookie | any | 200 |
@@ -476,7 +476,7 @@ Creates the caller's walker profile.
 | 404 | `walker_profile_not_found` | The caller hasn't created one yet |
 | 500 | `walker_profile_read_failed` | |
 
-### PUT `/me/walker-profile` — not implemented yet
+### PUT `/me/walker-profile`
 
 Full replace of the caller's walker profile.
 
@@ -957,7 +957,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
-| `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile` (planned) |
+| `walker_profile_not_found` | 404 | `PUT /me/walker-profile`, `GET` (planned) |
 | `dog_not_found` | 404 | `/dogs/:id*`, booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
 | `walker_not_found` | 404 | Booking create |

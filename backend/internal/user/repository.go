@@ -19,6 +19,8 @@ var (
 	// ErrLocationRequired is returned when the user has no location to center
 	// the walker's service area on.
 	ErrLocationRequired = errors.New("location required")
+	// ErrWalkerProfileNotFound is returned when the user has no walker profile.
+	ErrWalkerProfileNotFound = errors.New("walker profile not found")
 )
 
 type sqlxRepository struct {
@@ -154,6 +156,46 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 	return WalkerProfile{
 		UserID:           w.UserID,
 		WalkerAttributes: w.WalkerAttributes,
+		CreatedAt:        row.CreatedAt,
+		UpdatedAt:        row.UpdatedAt,
+	}, nil
+}
+
+func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error) {
+	// No location check: a profile only exists for a user with a location, and
+	// that location can't be cleared while the profile exists.
+	const query = `
+		UPDATE walker_profiles
+		SET service_radius_km = $2,
+		    accepted_sizes = $3, accepted_energy_levels = $4, handled_leash_behaviors = $5,
+		    handled_temperaments = $6, accepted_age_groups = $7,
+		    handles_reactive_dogs = $8, handles_escape_artists = $9,
+		    updated_at = now()
+		WHERE user_id = $1
+		RETURNING created_at, updated_at
+	`
+
+	var row struct {
+		CreatedAt time.Time `db:"created_at"`
+		UpdatedAt time.Time `db:"updated_at"`
+	}
+	a := params.WalkerAttributes
+	err := r.db.GetContext(ctx, &row, query,
+		params.UserID, a.ServiceRadiusKm,
+		a.AcceptedSizes, a.AcceptedEnergyLevels, a.HandledLeashBehaviors,
+		a.HandledTemperaments, a.AcceptedAgeGroups,
+		a.HandlesReactiveDogs, a.HandlesEscapeArtists,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return WalkerProfile{}, ErrWalkerProfileNotFound
+		}
+		return WalkerProfile{}, err
+	}
+
+	return WalkerProfile{
+		UserID:           params.UserID,
+		WalkerAttributes: a,
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
 	}, nil

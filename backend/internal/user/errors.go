@@ -17,3 +17,7 @@ func errWalkerProfileExists() *apperr.Error {
 func errLocationRequired() *apperr.Error {
 	return apperr.Conflict("location_required", "set your location before creating a walker profile")
 }
+
+func errWalkerProfileNotFound() *apperr.Error {
+	return apperr.NotFound("walker_profile_not_found", "walker profile not found")
+}
