@@ -16,9 +16,9 @@ import (
 
 const (
 	// stripeMinCheckoutLifetime is the shortest expiry Stripe accepts for a
-	// Checkout Session (30 minutes, plus a margin for clock skew). Our own
-	// payment window is shorter; booking closes the session itself when
-	// that lapses.
+	// Checkout Session (30 minutes, plus a margin for clock skew). Booking's
+	// payment window matches the 30 minutes and closes the session itself
+	// when that lapses.
 	stripeMinCheckoutLifetime = 31 * time.Minute
 
 	// stripeMinorUnits converts whole rupiah to the amount Stripe expects.

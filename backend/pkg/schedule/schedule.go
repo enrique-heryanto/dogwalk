@@ -13,14 +13,14 @@ const (
 	MaxAdvance = 7 * 24 * time.Hour
 
 	// MinLead is the earliest a walk can start, measured from booking time. It
-	// covers booking's payment window (10m) plus the walker's acceptance window
+	// covers booking's payment window (30m) plus the walker's acceptance window
 	// (20m), so a walk can never start before the walker had to answer.
-	MinLead = 30 * time.Minute
+	MinLead = 60 * time.Minute
 )
 
 var (
 	ErrMisaligned  = errors.New("scheduled_at must be on a 30-minute boundary")
-	ErrTooSoon     = errors.New("scheduled_at must be at least 30 minutes from now")
+	ErrTooSoon     = errors.New("scheduled_at must be at least 60 minutes from now")
 	ErrTooFarAhead = errors.New("scheduled_at must be within 7 days from now")
 )
 

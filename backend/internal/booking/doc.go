@@ -26,7 +26,7 @@
 //	DogReader         active dog's walk length             (dog)
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //
-// Payment window: the walker is held for 10 minutes plus a 2-minute grace
+// Payment window: the walker is held for 30 minutes plus a 2-minute grace
 // for payments already made but not yet confirmed. A payment confirmed after
 // that, or after the owner cancelled, is refunded automatically.
 //

@@ -664,7 +664,7 @@ bad image on a missing dog reports the image error.
 awaiting_payment ──pay webhook──▶ pending ──accept──▶ confirmed ─▶ in_progress ─▶ completed
        │                            │
        ├─ cancel ─▶ cancelled       ├─ cancel ─▶ cancelled   (refunded)
-       └─ 10 min unpaid ─▶          ├─ reject ─▶ rejected    (refunded)
+       └─ 30 min unpaid ─▶          ├─ reject ─▶ rejected    (refunded)
           payment_expired           └─ 20 min unanswered ─▶ expired (refunded)
 ```
 
@@ -674,10 +674,10 @@ booking there yet.
 | Rule | Value |
 |---|---|
 | Price | flat Rp 50.000 (`total_price: 50000`) |
-| Payment window | 10 min from creation (`payment_deadline_at`) |
+| Payment window | 30 min from creation (`payment_deadline_at`) |
 | Walker acceptance window | 20 min from payment (`acceptance_deadline_at`) |
 | `scheduled_at` grid | on `:00` or `:30` |
-| `scheduled_at` range | ≥ 30 min from now, ≤ 7 days from now |
+| `scheduled_at` range | ≥ 60 min from now, ≤ 7 days from now |
 | Max walker ↔ pickup distance | 10 km |
 | Walk length | dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes` |
 
@@ -790,7 +790,7 @@ After paying, the provider redirects to
 | 400 | `malformed_request` | Bad JSON, wrong types, non-RFC 3339 `scheduled_at` |
 | 422 | `validation_failed` | Field rules above |
 | 422 | `self_booking` | `walker_id` is the caller's own id (no `details`). Can't happen yet, since only pet-owners book and only walkers are bookable |
-| 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 30 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
+| 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 60 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
 | 409 | `pending_review` | Caller owes a post-walk review (stubbed — never fires yet) |
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
 | 404 | `walker_not_found` | No such walker, or walker has no location set |

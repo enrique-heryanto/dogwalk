@@ -21,7 +21,8 @@ const (
 	walkPrice int64 = 50_000
 
 	// paymentWindow is how long a booked walker is held for the owner to pay.
-	paymentWindow = 10 * time.Minute
+	// It matches the shortest Checkout Session lifetime Stripe accepts.
+	paymentWindow = 30 * time.Minute
 	// paymentConfirmGrace extends the hold past paymentWindow for payments
 	// already made but not yet confirmed: the provider's webhook can arrive
 	// a little after the owner paid at the last second. A payment confirmed

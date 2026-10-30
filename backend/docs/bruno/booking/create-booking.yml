@@ -28,7 +28,7 @@ docs: |
   The owner tapping "Book" on a walker from the matchmaking list. **Owner only.**
 
   Creates the booking as `awaiting_payment`, which holds the walker's slot for
-  10 minutes (`payment_deadline_at`). The walker is not notified and cannot
+  30 minutes (`payment_deadline_at`). The walker is not notified and cannot
   see it until it's paid. Price (a flat Rp 50.000 for now, whole rupiah),
   walk length (the dog's `avg_walk_time_minutes`, snapshotted as
   `duration_minutes`) and deadlines are all computed server-side.
@@ -40,7 +40,7 @@ docs: |
   how the owner resumes payment later (it returns the same URL while open).
 
   - `walker_id`, `dog_id` - required; the dog must be the caller's, active.
-  - `scheduled_at` - RFC 3339; on a :00/:30 boundary, at least 30 minutes
+  - `scheduled_at` - RFC 3339; on a :00/:30 boundary, at least 60 minutes
     from now, at most 7 days ahead.
   - `address`, `latitude`, `longitude` - pickup point, required. The walker
     must be within 10 km of it.
