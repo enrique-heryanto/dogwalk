@@ -1,0 +1,20 @@
+import { Link, type LinkProps } from 'react-router'
+
+const base =
+  'flex h-button items-center justify-center rounded-pill text-button font-bold motion-safe:transition-colors'
+
+const variants = {
+  primary: 'bg-primary text-text-on-dark shadow-button active:bg-primary-pressed',
+  // Over the dark hero, the drop-shadow is a translucent near-black instead.
+  'primary-on-dark': 'bg-primary text-text-on-dark shadow-button-on-dark active:bg-primary-pressed',
+  'secondary-on-dark': 'bg-cream-button text-on-cream-button',
+}
+
+type ButtonVariant = keyof typeof variants
+
+type ButtonLinkProps = LinkProps & { variant?: ButtonVariant }
+
+// A navigation link styled as a button ("Create account" on the landing page).
+export function ButtonLink({ variant = 'primary', className, ...props }: ButtonLinkProps) {
+  return <Link className={`${base} ${variants[variant]} ${className ?? ''}`} {...props} />
+}

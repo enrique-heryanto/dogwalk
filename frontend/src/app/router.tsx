@@ -9,11 +9,12 @@ const page = (load: () => Promise<{ default: ComponentType }>) => () =>
   load().then((m) => ({ Component: m.default }))
 
 export const router = createBrowserRouter([
+  { path: paths.landing, lazy: page(() => import('./routes/landing')) },
   { path: paths.login, lazy: page(() => import('./routes/auth/login')) },
   { path: paths.register, lazy: page(() => import('./routes/auth/register')) },
   {
     Component: AppShell,
-    children: [{ index: true, lazy: page(() => import('./routes/home')) }],
+    children: [{ path: paths.home, lazy: page(() => import('./routes/home')) }],
   },
   { path: '*', lazy: page(() => import('./routes/not-found')) },
 ])

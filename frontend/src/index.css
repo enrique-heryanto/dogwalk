@@ -1,1 +1,89 @@
 @import "tailwindcss";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+
+/* Design tokens from the design handoff (auth-handoff/tokens.css), in Tailwind's
+   theme namespaces so each one is a utility: --color-primary → bg-primary,
+   --radius-pill → rounded-pill, --spacing-button → h-button.
+   Tailwind's default palette is cleared: only these colors exist, so a new
+   color has to be added here, never hardcoded in a component. */
+@theme {
+  --color-*: initial;
+
+  /* Brand — "red toy poodle" */
+  --color-primary: #a8432a;
+  --color-primary-pressed: #8e3521;
+  --color-primary-shadow: #6a2516;
+  --color-apricot: #f3b38e;
+  --color-apricot-soft: #fbe3d5;
+
+  /* Dark (hero/scrim) */
+  --color-mahogany: #7a3320;
+  --color-espresso: #3b1a11;
+
+  /* Surfaces */
+  --color-bg: #fbf5ef;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1e2d6;
+  --color-surface-prefix: #f6ece4;
+  --color-cream-button: #fff4ec;
+
+  /* Text */
+  --color-text: #2a1711;
+  --color-text-label: #4a2a20;
+  --color-text-muted: #6b4a3e;
+  --color-text-placeholder: #9c7f73;
+  --color-text-on-dark: #ffffff;
+  --color-text-on-dark-muted: #fbe7da;
+  --color-link: #8e3521;
+  --color-link-hover: #6a2516;
+
+  /* Lines */
+  --color-border: #e6d3c6;
+
+  /* Error (proposed in the handoff, not yet in mocks) */
+  --color-error: #b42318;
+  --color-error-bg: #fef3f2;
+
+  /* Not in tokens.css, but specified in DESIGN.md / the landing reference */
+  --color-on-cream-button: #5c2213;
+  --color-text-on-dark-subtle: #e9cdbd;
+  --color-link-on-dark-hover: #f6d9c6;
+  --color-scrim: #4a1a0e; /* used with opacity: from-scrim/55 */
+  --color-scrim-mid: #5c2213;
+
+  /* Type */
+  --font-display: "Bricolage Grotesque Variable", "DM Sans Variable", system-ui, sans-serif;
+  --font-body: "DM Sans Variable", system-ui, sans-serif;
+  --default-font-family: var(--font-body);
+
+  --text-hero: 46px;
+  --text-hero--line-height: 1.02;
+  --text-hero--letter-spacing: -0.025em;
+  --text-brand: 20px;
+  --text-brand--letter-spacing: -0.01em;
+  --text-button: 17px;
+
+  /* Radius */
+  --radius-input: 14px;
+  --radius-sheet: 32px;
+  --radius-pill: 999px;
+
+  /* Sizes */
+  --spacing-input: 52px;
+  --spacing-button: 56px;
+  --spacing-icon-button: 44px;
+  --spacing-page-x: 24px;
+  --container-app: 430px;
+
+  /* Shadows */
+  --shadow-button: 0 6px 0 var(--color-primary-shadow);
+  --shadow-button-on-dark: 0 6px 0 rgb(40 12 5 / 0.45);
+  --shadow-focus: 0 0 0 4px rgb(168 67 42 / 0.15);
+}
+
+@layer base {
+  body {
+    @apply bg-bg text-text;
+  }
+}

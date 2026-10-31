@@ -1,7 +1,8 @@
 // Route paths, so links never hand-build URLs. Add an entry when its route
 // lands in app/router.tsx.
 export const paths = {
-  home: '/',
+  landing: '/',
+  home: '/home',
   login: '/login',
   register: '/register',
   booking: (id: number) => `/bookings/${id}`,
