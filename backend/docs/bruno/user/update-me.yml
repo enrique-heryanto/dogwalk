@@ -23,7 +23,7 @@ docs: |
   Replaces the editable profile fields. `name` and `phone` are the only
   editable fields today and both are required — `address`/`latitude`/
   `longitude` are deliberately left out until addresses become a collection
-  the user picks from, and `hourly_rate` waits on the walker flow.
+  the user picks from.
 
   ## Success `200`
   Returns the full updated profile, same shape as `GET /api/v1/me`.

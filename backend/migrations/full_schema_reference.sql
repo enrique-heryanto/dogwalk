@@ -36,7 +36,6 @@ CREATE TABLE users (
     address       TEXT,
     latitude      NUMERIC,
     longitude     NUMERIC,
-    hourly_rate   NUMERIC,              -- walker's rate; unused for owners
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -1,8 +1,7 @@
 // Package user owns owner and walker profiles (ST13, ST14).
 //
-// Tables: users (name, phone, avatar_path, address, latitude, longitude,
-// hourly_rate) and walker_profiles. Both roles share the users row;
-// hourly_rate is only meaningful for walkers. walker_profiles is an optional
+// Tables: users (name, phone, avatar_path, address, latitude, longitude) and
+// walker_profiles. Both roles share the users row. walker_profiles is an optional
 // one-to-one row holding the walker's matchmaking fields; its service area is
 // a radius around the users row's latitude/longitude, so a profile can only
 // be created once the user has a location. Creating one doesn't change the
