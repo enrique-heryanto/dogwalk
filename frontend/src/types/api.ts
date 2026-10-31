@@ -1,0 +1,127 @@
+// Entity types mirroring dogwalk/backend/docs/api-contract.md. Field names stay
+// snake_case, exactly as the API sends them. Timestamps are RFC 3339 strings,
+// money is whole rupiah.
+
+export type FieldError = {
+  field: string
+  code: string
+  param?: string
+}
+
+export type ApiErrorBody = {
+  code: string
+  message: string
+  details?: FieldError[]
+}
+
+export type Role = 'pet-owner' | 'walker'
+
+// POST /auth/register, POST /auth/login
+export type AuthUser = {
+  id: number
+  email: string
+  role: Role
+}
+
+// GET/PUT /me. address/latitude/longitude are all set or all null.
+export type Profile = {
+  id: number
+  name: string
+  email: string
+  phone: string
+  avatar_url: string | null
+  address: string | null
+  latitude: number | null
+  longitude: number | null
+}
+
+export type DogSize = 'toy' | 'small' | 'medium' | 'large' | 'giant'
+export type EnergyLevel = 'low' | 'moderate' | 'high' | 'very_high'
+export type LeashBehavior = 'calm' | 'pulls' | 'lunges' | 'reactive'
+export type Temperament = 'independent' | 'stubborn' | 'aloof'
+export type AgeGroup = 'young' | 'adult' | 'senior'
+export type DogSex = 'male' | 'female'
+
+export type Dog = {
+  id: number
+  name: string
+  breed: string
+  sex: DogSex
+  birth_date: string // YYYY-MM-DD
+  size: DogSize
+  energy_level: EnergyLevel
+  leash_behavior: LeashBehavior
+  temperament: Temperament
+  is_reactive: boolean
+  is_escape_artist: boolean
+  avg_walk_time_minutes: number
+  feeding_permissions: string
+  special_needs: string
+  vaccination_info: string
+  other_notes: string
+  avatar_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type WalkerProfile = {
+  user_id: number
+  service_radius_km: number
+  accepted_sizes: DogSize[]
+  accepted_energy_levels: EnergyLevel[]
+  handled_leash_behaviors: LeashBehavior[]
+  handled_temperaments: Temperament[]
+  accepted_age_groups: AgeGroup[]
+  handles_reactive_dogs: boolean
+  handles_escape_artists: boolean
+  accepting_bookings: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type BookingStatus =
+  | 'awaiting_payment'
+  | 'pending'
+  | 'confirmed'
+  | 'in_progress'
+  | 'completed'
+  | 'payment_expired'
+  | 'rejected'
+  | 'expired'
+  | 'cancelled'
+
+export type Booking = {
+  id: number
+  code: string
+  status: BookingStatus
+  owner_id: number
+  walker_id: number
+  dog_id: number
+  scheduled_at: string
+  duration_minutes: number
+  address: string
+  latitude: number
+  longitude: number
+  instructions: string | null
+  total_price: number
+  requested_at: string
+  payment_deadline_at: string
+  paid_at: string | null
+  acceptance_deadline_at: string | null
+  responded_at: string | null
+  start_code: string | null // owner's view only; always null for the walker
+  started_at: string | null
+  ended_at: string | null
+  cancelled_at: string | null
+  cancellation_reason: string | null
+  is_late: boolean
+  created_at: string
+  updated_at: string
+}
+
+// POST /bookings, POST /bookings/:id/pay. checkout_url is null only when
+// create couldn't open the checkout (retry with /pay).
+export type Checkout = {
+  checkout_url: string | null
+  booking: Booking
+}

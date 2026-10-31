@@ -1,0 +1,19 @@
+import type { ComponentType } from 'react'
+import { createBrowserRouter } from 'react-router'
+import { AppShell } from '@/components/layouts/app-shell'
+import { paths } from '@/config/paths'
+
+// Every route module default-exports its page; lazy() keeps each page in its
+// own chunk.
+const page = (load: () => Promise<{ default: ComponentType }>) => () =>
+  load().then((m) => ({ Component: m.default }))
+
+export const router = createBrowserRouter([
+  { path: paths.login, lazy: page(() => import('./routes/auth/login')) },
+  { path: paths.register, lazy: page(() => import('./routes/auth/register')) },
+  {
+    Component: AppShell,
+    children: [{ index: true, lazy: page(() => import('./routes/home')) }],
+  },
+  { path: '*', lazy: page(() => import('./routes/not-found')) },
+])
