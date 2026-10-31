@@ -203,6 +203,9 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, 
 		if w.Latitude == nil || w.Longitude == nil {
 			return errWalkerNotFound()
 		}
+		if !w.AcceptingBookings {
+			return errWalkerNotAcceptingBookings()
+		}
 
 		if geo.DistanceKm(*w.Latitude, *w.Longitude, p.Latitude, p.Longitude) > maxPickupDistanceKm {
 			return errWalkerOutOfRange()

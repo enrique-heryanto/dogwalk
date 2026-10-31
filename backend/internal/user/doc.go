@@ -10,9 +10,10 @@
 // is designed.
 //
 // Routes (all behind middleware.Auth): GET/PUT /api/v1/me,
-// POST/DELETE /api/v1/me/avatar, GET/POST/PUT /api/v1/me/walker-profile. Planned: GET /api/v1/users/:id (public
-// profile with aggregated rating supplied by review through a
-// consumer-declared interface).
+// POST/DELETE /api/v1/me/avatar, GET/POST/PUT /api/v1/me/walker-profile,
+// PUT /api/v1/me/walker-profile/accepting-bookings. Planned:
+// GET /api/v1/users/:id (public profile with aggregated rating supplied by
+// review through a consumer-declared interface).
 //
 // Avatars live on disk via internal/platform/storage; the DB holds a path
 // relative to UPLOAD_DIR and this package maps it to a /uploads/... URL.

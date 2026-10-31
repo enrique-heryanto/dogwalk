@@ -47,6 +47,7 @@ type WalkerProfileRequest struct {
 	AcceptedAgeGroups     []string `json:"accepted_age_groups" binding:"required,min=1,unique,dive,oneof=young adult senior"`
 	HandlesReactiveDogs   *bool    `json:"handles_reactive_dogs" binding:"required"`
 	HandlesEscapeArtists  *bool    `json:"handles_escape_artists" binding:"required"`
+	AcceptingBookings     *bool    `json:"accepting_bookings" binding:"required"`
 }
 
 // attributes is only safe to call after binding succeeded, which guarantees
@@ -61,6 +62,25 @@ func (r WalkerProfileRequest) attributes() WalkerAttributes {
 		AcceptedAgeGroups:     r.AcceptedAgeGroups,
 		HandlesReactiveDogs:   *r.HandlesReactiveDogs,
 		HandlesEscapeArtists:  *r.HandlesEscapeArtists,
+		AcceptingBookings:     *r.AcceptingBookings,
+	}
+}
+
+// AcceptingBookingsRequest is the body of the walker's on/off switch. The
+// pointer lets `required` mean "present", so false is accepted.
+type AcceptingBookingsRequest struct {
+	AcceptingBookings *bool `json:"accepting_bookings" binding:"required"`
+}
+
+type AcceptingBookingsResponse struct {
+	AcceptingBookings bool      `json:"accepting_bookings"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+func newAcceptingBookingsResponse(a AcceptingBookings) AcceptingBookingsResponse {
+	return AcceptingBookingsResponse{
+		AcceptingBookings: a.AcceptingBookings,
+		UpdatedAt:         a.UpdatedAt,
 	}
 }
 
@@ -74,6 +94,7 @@ type WalkerProfileResponse struct {
 	AcceptedAgeGroups     []string  `json:"accepted_age_groups"`
 	HandlesReactiveDogs   bool      `json:"handles_reactive_dogs"`
 	HandlesEscapeArtists  bool      `json:"handles_escape_artists"`
+	AcceptingBookings     bool      `json:"accepting_bookings"`
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
@@ -89,6 +110,7 @@ func newWalkerProfileResponse(w WalkerProfile) WalkerProfileResponse {
 		AcceptedAgeGroups:     w.AcceptedAgeGroups,
 		HandlesReactiveDogs:   w.HandlesReactiveDogs,
 		HandlesEscapeArtists:  w.HandlesEscapeArtists,
+		AcceptingBookings:     w.AcceptingBookings,
 		CreatedAt:             w.CreatedAt,
 		UpdatedAt:             w.UpdatedAt,
 	}

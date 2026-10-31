@@ -23,6 +23,7 @@ type Repository interface {
 	// location, checked in the same statement as the insert.
 	CreateWalkerProfile(ctx context.Context, w NewWalkerProfile) (WalkerProfile, error)
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
+	SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error)
 	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
 }
 
@@ -46,6 +47,11 @@ type CreateWalkerProfileParams struct {
 type UpdateWalkerProfileParams struct {
 	UserID int64
 	WalkerAttributes
+}
+
+type SetAcceptingBookingsParams struct {
+	UserID            int64
+	AcceptingBookings bool
 }
 
 type UploadAvatarParams struct {
@@ -176,6 +182,20 @@ func (s *Service) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerPr
 	}
 
 	return w, nil
+}
+
+// SetAcceptingBookings flips only the walker's accepting_bookings switch,
+// leaving the matchmaking fields as they are.
+func (s *Service) SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error) {
+	a, err := s.repo.SetAcceptingBookings(ctx, params)
+	if err != nil {
+		if errors.Is(err, ErrWalkerProfileNotFound) {
+			return AcceptingBookings{}, errWalkerProfileNotFound()
+		}
+		return AcceptingBookings{}, apperr.Internal("walker_profile_update_failed", "could not update the walker profile", err)
+	}
+
+	return a, nil
 }
 
 func (s *Service) GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error) {

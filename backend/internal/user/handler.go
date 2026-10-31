@@ -27,6 +27,7 @@ type ProfileService interface {
 	RemoveAvatar(ctx context.Context, userID int64) (Profile, error)
 	CreateWalkerProfile(ctx context.Context, params CreateWalkerProfileParams) (WalkerProfile, error)
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
+	SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error)
 	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
 }
 
@@ -48,6 +49,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/me/walker-profile", h.GetWalkerProfile)
 	rg.POST("/me/walker-profile", h.CreateWalkerProfile)
 	rg.PUT("/me/walker-profile", h.UpdateWalkerProfile)
+	rg.PUT("/me/walker-profile/accepting-bookings", h.SetAcceptingBookings)
 }
 
 func (h *Handler) GetMe(c *gin.Context) {
@@ -191,6 +193,31 @@ func (h *Handler) UpdateWalkerProfile(c *gin.Context) {
 	}
 
 	httpx.OK(c, newWalkerProfileResponse(w))
+}
+
+func (h *Handler) SetAcceptingBookings(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	var req AcceptingBookingsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(req, err))
+		return
+	}
+
+	a, err := h.service.SetAcceptingBookings(c.Request.Context(), SetAcceptingBookingsParams{
+		UserID:            userID,
+		AcceptingBookings: *req.AcceptingBookings,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newAcceptingBookingsResponse(a))
 }
 
 func (h *Handler) GetWalkerProfile(c *gin.Context) {

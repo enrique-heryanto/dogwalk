@@ -54,6 +54,7 @@ type walkerProfileRow struct {
 	AcceptedAgeGroups     textArray `db:"accepted_age_groups"`
 	HandlesReactiveDogs   bool      `db:"handles_reactive_dogs"`
 	HandlesEscapeArtists  bool      `db:"handles_escape_artists"`
+	AcceptingBookings     bool      `db:"accepting_bookings"`
 	CreatedAt             time.Time `db:"created_at"`
 	UpdatedAt             time.Time `db:"updated_at"`
 }
@@ -70,6 +71,7 @@ func (r walkerProfileRow) walkerProfile() WalkerProfile {
 			AcceptedAgeGroups:     r.AcceptedAgeGroups,
 			HandlesReactiveDogs:   r.HandlesReactiveDogs,
 			HandlesEscapeArtists:  r.HandlesEscapeArtists,
+			AcceptingBookings:     r.AcceptingBookings,
 		},
 		CreatedAt: r.CreatedAt,
 		UpdatedAt: r.UpdatedAt,
@@ -177,9 +179,9 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 			user_id, service_radius_km,
 			accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
 			handled_temperaments, accepted_age_groups,
-			handles_reactive_dogs, handles_escape_artists
+			handles_reactive_dogs, handles_escape_artists, accepting_bookings
 		)
-		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9
+		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10
 		FROM users
 		WHERE id = $1 AND latitude IS NOT NULL AND longitude IS NOT NULL
 		FOR SHARE
@@ -194,7 +196,7 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 		w.UserID, w.ServiceRadiusKm,
 		w.AcceptedSizes, w.AcceptedEnergyLevels, w.HandledLeashBehaviors,
 		w.HandledTemperaments, w.AcceptedAgeGroups,
-		w.HandlesReactiveDogs, w.HandlesEscapeArtists,
+		w.HandlesReactiveDogs, w.HandlesEscapeArtists, w.AcceptingBookings,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -223,6 +225,7 @@ func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateW
 		    accepted_sizes = $3, accepted_energy_levels = $4, handled_leash_behaviors = $5,
 		    handled_temperaments = $6, accepted_age_groups = $7,
 		    handles_reactive_dogs = $8, handles_escape_artists = $9,
+		    accepting_bookings = $10,
 		    updated_at = now()
 		WHERE user_id = $1
 		RETURNING created_at, updated_at
@@ -237,7 +240,7 @@ func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateW
 		params.UserID, a.ServiceRadiusKm,
 		a.AcceptedSizes, a.AcceptedEnergyLevels, a.HandledLeashBehaviors,
 		a.HandledTemperaments, a.AcceptedAgeGroups,
-		a.HandlesReactiveDogs, a.HandlesEscapeArtists,
+		a.HandlesReactiveDogs, a.HandlesEscapeArtists, a.AcceptingBookings,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -254,12 +257,34 @@ func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateW
 	}, nil
 }
 
+func (r *sqlxRepository) SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error) {
+	const query = `
+		UPDATE walker_profiles
+		SET accepting_bookings = $2, updated_at = now()
+		WHERE user_id = $1
+		RETURNING updated_at
+	`
+
+	var updatedAt time.Time
+	if err := r.db.GetContext(ctx, &updatedAt, query, params.UserID, params.AcceptingBookings); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return AcceptingBookings{}, ErrWalkerProfileNotFound
+		}
+		return AcceptingBookings{}, err
+	}
+
+	return AcceptingBookings{
+		AcceptingBookings: params.AcceptingBookings,
+		UpdatedAt:         updatedAt,
+	}, nil
+}
+
 func (r *sqlxRepository) GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error) {
 	const query = `
 		SELECT user_id, service_radius_km,
 		       accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
 		       handled_temperaments, accepted_age_groups,
-		       handles_reactive_dogs, handles_escape_artists,
+		       handles_reactive_dogs, handles_escape_artists, accepting_bookings,
 		       created_at, updated_at
 		FROM walker_profiles
 		WHERE user_id = $1

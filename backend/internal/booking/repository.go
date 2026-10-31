@@ -12,7 +12,8 @@ import (
 )
 
 var (
-	// ErrWalkerNotFound is returned when the id isn't a walker's.
+	// ErrWalkerNotFound is returned when the id isn't a walker's, or the
+	// walker has no walker profile.
 	ErrWalkerNotFound = errors.New("walker not found")
 	// ErrBookingNotFound is returned when no booking matches both the id and
 	// the caller's side of it - see partyFilter.
@@ -48,12 +49,15 @@ func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
 // concurrent bookings of the same walker run their availability check one
 // at a time. FOR NO KEY UPDATE rather than FOR UPDATE: it still conflicts
 // with itself, but not with the key-share lock that inserting a row
-// referencing this user (a message, another domain's FK) takes.
+// referencing this user (a message, another domain's FK) takes. The walker
+// profile row is locked too, so the walker switching accepting_bookings off
+// waits for a booking already past this check to commit.
 func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker, error) {
 	const query = `
-		SELECT id, latitude, longitude
-		FROM users
-		WHERE id = $1 AND role = 'walker'
+		SELECT u.id, u.latitude, u.longitude, wp.accepting_bookings
+		FROM users AS u
+		JOIN walker_profiles AS wp ON wp.user_id = u.id
+		WHERE u.id = $1 AND u.role = 'walker'
 		FOR NO KEY UPDATE
 	`
 

@@ -16,6 +16,7 @@ noted.
 | POST | `/me/walker-profile` | cookie | any | 201 |
 | GET | `/me/walker-profile` | cookie | any | 200 |
 | PUT | `/me/walker-profile` | cookie | any | 200 |
+| PUT | `/me/walker-profile/accepting-bookings` | cookie | any | 200 |
 | POST | `/dogs` | cookie | any | 201 |
 | GET | `/dogs` | cookie | any | 200 |
 | GET | `/dogs/:id` | cookie | any | 200 |
@@ -362,10 +363,17 @@ All routes: auth required, any role. Operate on the caller only.
 
 A walker profile is optional and one-to-one with the user: nobody has one
 after registering, and a user creates at most one. It holds what walker
-matchmaking filters on. Creating one does **not** change the user's role
-(it stays `pet-owner`), and `/bookings/:id/accept` and `/reject` still check
-for role `walker`. How a user switches into walking (an "accepting walks"
-flag or a role switch) is still undecided.
+matchmaking filters on, plus `accepting_bookings`, the walker's on/off
+switch. Creating one does **not** change the user's role (it stays
+`pet-owner`), and `/bookings/:id/accept` and `/reject` still check for role
+`walker`. How a user becomes a walker is still undecided.
+
+A walker can only be booked while they have a walker profile **and**
+`accepting_bookings` is `true`: `POST /bookings` returns `404
+walker_not_found` for a walker without a profile and `409
+walker_not_accepting_bookings` while the switch is off. Turning it off
+doesn't touch bookings the walker already has, including pending ones still
+waiting on their accept/reject.
 
 The walker's name, phone, avatar and **location** stay on the profile
 (`/me`); this resource only holds the walker-specific fields. A walker has
@@ -387,6 +395,7 @@ cleared while the walker profile exists.
   "accepted_age_groups": ["young", "adult"],
   "handles_reactive_dogs": false,
   "handles_escape_artists": true,
+  "accepting_bookings": true,
   "created_at": "2026-10-28T10:00:00Z",
   "updated_at": "2026-10-28T10:00:00Z"
 }
@@ -426,6 +435,7 @@ Update is a **full replace**: send every field both times.
 | `accepted_age_groups` | string[] | required, ≥ 1 item, no duplicates, each one of `young`, `adult`, `senior` |
 | `handles_reactive_dogs` | boolean | required (present, not `null`); `false` is valid |
 | `handles_escape_artists` | boolean | required (present, not `null`); `false` is valid |
+| `accepting_bookings` | boolean | required (present, not `null`); `false` is valid. To flip only this, use `PUT /me/walker-profile/accepting-bookings` |
 
 ```json
 {
@@ -436,7 +446,8 @@ Update is a **full replace**: send every field both times.
   "handled_temperaments": ["independent", "stubborn"],
   "accepted_age_groups": ["young", "adult"],
   "handles_reactive_dogs": false,
-  "handles_escape_artists": true
+  "handles_escape_artists": true,
+  "accepting_bookings": true
 }
 ```
 
@@ -487,6 +498,34 @@ Full replace of the caller's walker profile.
 | 401 | `unauthenticated` | |
 | 422 | `validation_failed` | Checked before the profile is looked up |
 | 404 | `walker_profile_not_found` | The caller hasn't created one yet; use `POST` |
+| 500 | `walker_profile_update_failed` | |
+
+### PUT `/me/walker-profile/accepting-bookings`
+
+Sets only the caller's `accepting_bookings` switch; every other walker
+profile field is left as is.
+
+```json
+{ "accepting_bookings": false }
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `accepting_bookings` | boolean | required (present, not `null`); `false` is valid |
+
+**200 OK** → only the switch and the profile's new `updated_at`, not the
+full walker profile (the rest is unchanged, so the client already has it):
+
+```json
+{ "data": { "accepting_bookings": false, "updated_at": "2026-10-28T10:05:00Z" } }
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | Checked before the profile is looked up |
+| 404 | `walker_profile_not_found` | The caller hasn't created one yet |
 | 500 | `walker_profile_update_failed` | |
 
 ---
@@ -793,7 +832,8 @@ After paying, the provider redirects to
 | 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 60 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
 | 409 | `pending_review` | Caller owes a post-walk review (stubbed — never fires yet) |
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
-| 404 | `walker_not_found` | No such walker, or walker has no location set |
+| 404 | `walker_not_found` | No such walker, or walker has no walker profile or no location set |
+| 409 | `walker_not_accepting_bookings` | Walker has `accepting_bookings` off |
 | 409 | `walker_out_of_range` | Walker is more than 10 km from the pickup point |
 | 409 | `walker_unavailable` | Walker already has an overlapping held/confirmed booking |
 | 409 | `dog_already_booked` | This dog already has an overlapping booking |
@@ -956,7 +996,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
-| `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile` |
+| `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |
 | `dog_not_found` | 404 | `/dogs/:id*`, booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
 | `walker_not_found` | 404 | Booking create |
@@ -965,6 +1005,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `walker_profile_exists` | 409 | `POST /me/walker-profile` |
 | `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` (planned) |
 | `pending_review` | 409 | Booking create, accept (not active yet) |
+| `walker_not_accepting_bookings` | 409 | Booking create |
 | `walker_out_of_range` | 409 | Booking create |
 | `walker_unavailable` | 409 | Booking create |
 | `dog_already_booked` | 409 | Booking create |

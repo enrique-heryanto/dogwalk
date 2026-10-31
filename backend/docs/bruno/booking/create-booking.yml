@@ -87,7 +87,10 @@ docs: |
   - `400 malformed_request`, `422 validation_failed`
   - `422 self_booking` - `walker_id` is the caller's own id.
   - `422 invalid_schedule` - misaligned, too soon, or more than 7 days ahead.
-  - `404 dog_not_found`, `404 walker_not_found`
+  - `404 dog_not_found`, `404 walker_not_found` - no such walker, or the
+    walker has no walker profile.
+  - `409 walker_not_accepting_bookings` - walker has switched
+    `accepting_bookings` off on their walker profile.
   - `409 walker_out_of_range` - walker is more than 10 km from the pickup point.
   - `409 walker_unavailable` - an overlapping booking already holds this
     walker (someone booked them since the list loaded). Go back to the list.

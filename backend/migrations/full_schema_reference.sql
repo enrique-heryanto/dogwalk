@@ -56,6 +56,8 @@ CREATE TABLE walker_profiles (
     handles_reactive_dogs   BOOLEAN NOT NULL,
     handles_escape_artists  BOOLEAN NOT NULL,
 
+    accepting_bookings      BOOLEAN NOT NULL,      -- walker's on/off switch; false = can't be booked
+
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -12,9 +12,11 @@ type Profile struct {
 	AvatarPath *string `db:"avatar_path"`
 }
 
-// WalkerAttributes are the walker-editable matchmaking fields of a walker
-// profile. The list values (dog sizes, energy levels, ...) are validated by
-// the request's oneof tags; the DB stores plain TEXT[].
+// WalkerAttributes are the walker-editable fields of a walker profile: the
+// matchmaking fields plus AcceptingBookings, the walker's own switch for
+// whether they can be booked at all. The list values (dog sizes, energy
+// levels, ...) are validated by the request's oneof tags; the DB stores plain
+// TEXT[].
 type WalkerAttributes struct {
 	ServiceRadiusKm       int      `db:"service_radius_km"`
 	AcceptedSizes         []string `db:"accepted_sizes"`
@@ -24,6 +26,7 @@ type WalkerAttributes struct {
 	AcceptedAgeGroups     []string `db:"accepted_age_groups"`
 	HandlesReactiveDogs   bool     `db:"handles_reactive_dogs"`
 	HandlesEscapeArtists  bool     `db:"handles_escape_artists"`
+	AcceptingBookings     bool     `db:"accepting_bookings"`
 }
 
 // WalkerProfile is a walker_profiles row, one-to-one with users. It has no
@@ -35,6 +38,13 @@ type WalkerProfile struct {
 	WalkerAttributes
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
+}
+
+// AcceptingBookings is the walker's on/off switch on its own, for the route
+// that sets only that - the client already has the rest of the profile.
+type AcceptingBookings struct {
+	AcceptingBookings bool
+	UpdatedAt         time.Time
 }
 
 type NewWalkerProfile struct {

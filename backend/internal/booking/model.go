@@ -75,12 +75,13 @@ type NewBooking struct {
 	IsLate            bool
 }
 
-// Walker is the slice of a walker's users row a booking needs. The location
-// is nil for a walker who hasn't finished their profile.
+// Walker is the slice of a walker's users and walker_profiles rows a booking
+// needs. The location is nil for a walker who hasn't finished their profile.
 type Walker struct {
-	ID        int64    `db:"id"`
-	Latitude  *float64 `db:"latitude"`
-	Longitude *float64 `db:"longitude"`
+	ID                int64    `db:"id"`
+	Latitude          *float64 `db:"latitude"`
+	Longitude         *float64 `db:"longitude"`
+	AcceptingBookings bool     `db:"accepting_bookings"`
 }
 
 // Slot is the time range a walk occupies, [Start, End).

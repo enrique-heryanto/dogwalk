@@ -20,7 +20,8 @@ http:
         "handled_temperaments": ["independent", "stubborn"],
         "accepted_age_groups": ["young", "adult"],
         "handles_reactive_dogs": false,
-        "handles_escape_artists": true
+        "handles_escape_artists": true,
+        "accepting_bookings": true
       }
 
 docs: |
@@ -44,6 +45,10 @@ docs: |
   - `accepted_age_groups` - `young` | `adult` | `senior`.
   - `handles_reactive_dogs`, `handles_escape_artists` - boolean, present
     (`false` is fine).
+  - `accepting_bookings` - boolean, present. The walker's on/off switch:
+    while `false`, creating a booking with them fails with
+    `409 walker_not_accepting_bookings`. Bookings they already have are
+    unaffected.
 
   Every list except `handled_temperaments` needs at least one value, and no
   list may repeat a value.
@@ -61,6 +66,7 @@ docs: |
       "accepted_age_groups": ["young", "adult"],
       "handles_reactive_dogs": false,
       "handles_escape_artists": true,
+      "accepting_bookings": true,
       "created_at": "2026-10-28T10:00:00Z",
       "updated_at": "2026-10-28T10:00:00Z"
     }

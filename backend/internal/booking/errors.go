@@ -37,6 +37,10 @@ func errWalkerOutOfRange() *apperr.Error {
 	return apperr.Conflict("walker_out_of_range", "this walker is too far from the pickup point")
 }
 
+func errWalkerNotAcceptingBookings() *apperr.Error {
+	return apperr.Conflict("walker_not_accepting_bookings", "this walker isn't accepting bookings right now")
+}
+
 func errWalkerUnavailable() *apperr.Error {
 	return apperr.Conflict("walker_unavailable", "this walker is no longer available for that time")
 }

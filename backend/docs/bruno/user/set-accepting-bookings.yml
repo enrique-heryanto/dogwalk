@@ -1,0 +1,48 @@
+info:
+  name: Set Accepting Bookings
+  type: http
+  seq: 8
+
+http:
+  url: "{{base_url}}/api/v1/me/walker-profile/accepting-bookings"
+  method: PUT
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "accepting_bookings": false
+      }
+
+docs: |
+  # Set Accepting Bookings
+
+  The walker's on/off switch. Sets only `accepting_bookings`; every other
+  walker profile field is left as is, so there's no need to send the full
+  profile through Update Walker Profile.
+
+  While it's `false`, creating a booking with this walker fails with
+  `409 walker_not_accepting_bookings`. Bookings they already have are
+  unaffected.
+
+  `accepting_bookings` is required (`false` is fine).
+
+  ## Success `200`
+  Returns only the switch and the walker profile's new `updated_at` - the
+  other fields are unchanged, so the client already has them.
+  ```json
+  {
+    "data": {
+      "accepting_bookings": false,
+      "updated_at": "2026-10-28T10:05:00Z"
+    }
+  }
+  ```
+
+  ## Errors
+  - `400 malformed_request` - body isn't valid JSON, or the field has the wrong type.
+  - `422 validation_failed` - `accepting_bookings` missing or `null`.
+  - `401 unauthenticated`
+  - `404 walker_profile_not_found` - the user has no walker profile yet.

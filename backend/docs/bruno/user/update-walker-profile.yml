@@ -20,7 +20,8 @@ http:
         "handled_temperaments": [],
         "accepted_age_groups": ["young", "adult", "senior"],
         "handles_reactive_dogs": true,
-        "handles_escape_artists": true
+        "handles_escape_artists": true,
+        "accepting_bookings": true
       }
 
 docs: |
