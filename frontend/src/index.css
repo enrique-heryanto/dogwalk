@@ -60,9 +60,14 @@
   --text-hero: 46px;
   --text-hero--line-height: 1.02;
   --text-hero--letter-spacing: -0.025em;
+  --text-title: 34px;
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.02em;
   --text-brand: 20px;
   --text-brand--letter-spacing: -0.01em;
   --text-button: 17px;
+  --text-footer: 15px;
+  --text-helper: 13px;
 
   /* Radius */
   --radius-input: 14px;

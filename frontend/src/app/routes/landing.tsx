@@ -1,7 +1,6 @@
-import { PawPrint } from 'lucide-react'
+import { BrandMark } from '@/components/brand-mark'
 import { ButtonLink } from '@/components/ui/button'
 import { Highlight } from '@/components/ui/highlight'
-import { appName } from '@/config/app'
 import { paths } from '@/config/paths'
 
 export default function LandingRoute() {
@@ -20,11 +19,8 @@ export default function LandingRoute() {
       />
 
       <div className="relative mx-auto flex min-h-dvh max-w-app flex-col justify-between px-page-x pt-[calc(--spacing(14)+env(safe-area-inset-top))] pb-[calc(--spacing(10)+env(safe-area-inset-bottom))]">
-        <header className="flex items-center gap-2.5">
-          <div className="flex size-10 items-center justify-center rounded-full bg-primary ring-3 ring-surface/90">
-            <PawPrint size={22} strokeWidth={1.8} aria-hidden="true" />
-          </div>
-          <span className="font-display text-brand font-extrabold">{appName}</span>
+        <header>
+          <BrandMark />
         </header>
 
         <main className="flex flex-col gap-7">

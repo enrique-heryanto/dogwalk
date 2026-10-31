@@ -1,0 +1,99 @@
+import { useState } from 'react'
+import {
+  get,
+  useWatch,
+  type FieldError,
+  type FieldPath,
+  type FieldValues,
+  type UseFormReturn,
+} from 'react-hook-form'
+import { ApiError } from './api-client'
+
+// Copy for a 422 validation_failed response's per-field codes. Forms validate
+// client-side first, so these only show when the server's rules are stricter
+// than the form's.
+const fieldMessages: Record<string, (param?: string) => string> = {
+  required: () => 'This field is required',
+  email: () => 'Enter a valid email',
+  min: (param) => `Must be at least ${param}`,
+  max: (param) => `Must be at most ${param}`,
+  eqfield: () => "Doesn't match",
+  oneof: () => 'Choose one of the options',
+}
+
+type ServerFieldError = {
+  message: string
+  // The field's value when the server rejected it.
+  value: unknown
+}
+
+// Domain error codes a form shows on a specific field instead of as a
+// form-level error, e.g. { email_taken: { field: 'email', message: '…' } }.
+export type CodeFieldErrors<T extends FieldValues> = Partial<
+  Record<string, { field: FieldPath<T>; message: string }>
+>
+
+// Decides which error, if any, each field shows. Errors come from two places:
+//
+// - The client schema only mirrors the server's rules, to save a round trip.
+//   Its errors show once the field is touched (focused, then left) or after a
+//   submit attempt, so nobody is told "required" before they've had a chance
+//   to type.
+// - The server is the authority. Its field errors are tied to the value it
+//   rejected: they show whenever the field holds that value, whatever the
+//   client schema thinks of it, and win over client errors. Editing the field
+//   hides it (the server hasn't judged the new value); changing it back brings
+//   it back. Client re-validation can't clear them, which is why they're kept
+//   here rather than in react-hook-form's own errors.
+//
+// Use with useForm({ mode: 'onTouched' }) so client errors exist from the
+// first blur.
+export function useFieldErrors<T extends FieldValues, C, O>(form: UseFormReturn<T, C, O>) {
+  const [serverErrors, setServerErrors] = useState<Partial<Record<string, ServerFieldError>>>({})
+  const values = useWatch({ control: form.control })
+  const { errors, touchedFields, isSubmitted } = form.formState
+
+  function errorFor(name: FieldPath<T>): string | undefined {
+    const server = serverErrors[name]
+    if (server && Object.is(get(values, name), server.value)) return server.message
+    if (!get(touchedFields, name) && !isSubmitted) return undefined
+    return (get(errors, name) as FieldError | undefined)?.message
+  }
+
+  // Records the field errors from a failed submit's response: a 422's
+  // per-field details, plus any domain codes the form maps to a field. Each
+  // server response replaces the previous one's field errors; a network
+  // failure (no response) keeps them. Returns false when the response had no
+  // field errors, so the caller shows a form-level error instead.
+  function handleServerError(error: unknown, codeFields: CodeFieldErrors<T> = {}): boolean {
+    if (!(error instanceof ApiError) || error.code === 'network_error') return false
+
+    const next: Record<string, ServerFieldError> = {}
+    const record = (field: string, message: string) => {
+      next[field] = { message, value: form.getValues(field as FieldPath<T>) }
+    }
+    for (const detail of error.details ?? []) {
+      // API field names are the forms' field names; only list indexes differ
+      // (accepted_sizes[1] → accepted_sizes.1).
+      const field = detail.field.replace(/\[(\d+)\]/g, '.$1')
+      record(field, fieldMessages[detail.code]?.(detail.param) ?? 'Invalid value')
+    }
+    const mapped = codeFields[error.code]
+    if (mapped) record(mapped.field, mapped.message)
+
+    setServerErrors(next)
+    const first = Object.keys(next)[0]
+    if (first) form.setFocus(first as FieldPath<T>)
+    return first !== undefined
+  }
+
+  return { errorFor, handleServerError }
+}
+
+// Fallback form-level message for errors a form has no specific copy for.
+export function genericErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.code === 'network_error') {
+    return "Couldn't reach the server. Check your connection and try again."
+  }
+  return 'Something went wrong. Please try again.'
+}
