@@ -15,6 +15,8 @@ const avatarDir = "avatars"
 
 type Repository interface {
 	GetByID(ctx context.Context, id int64) (Profile, error)
+	// Update fails with ErrLocationRequired when it would clear the location
+	// of a user who has a walker profile.
 	Update(ctx context.Context, params UpdateParams) (Profile, error)
 	// SetAvatarPath stores path (nil clears the avatar) and also reports the
 	// path it replaced, so the caller can delete the file that's now unused.
@@ -33,10 +35,16 @@ type AvatarStore interface {
 	Delete(ctx context.Context, relPath string) error
 }
 
+// UpdateParams is a full replace: a nil location (all three nil) clears the
+// stored one. Update rejects a partial location before it reaches the
+// repository, so the repository can treat Address == nil as "clear".
 type UpdateParams struct {
-	UserID int64
-	Name   string
-	Phone  string
+	UserID    int64
+	Name      string
+	Phone     string
+	Address   *string
+	Latitude  *float64
+	Longitude *float64
 }
 
 type CreateWalkerProfileParams struct {
@@ -81,10 +89,23 @@ func (s *Service) Get(ctx context.Context, userID int64) (Profile, error) {
 }
 
 func (s *Service) Update(ctx context.Context, params UpdateParams) (Profile, error) {
+	set := 0
+	for _, isSet := range []bool{params.Address != nil, params.Latitude != nil, params.Longitude != nil} {
+		if isSet {
+			set++
+		}
+	}
+	if set != 0 && set != 3 {
+		return Profile{}, errLocationIncomplete()
+	}
+
 	p, err := s.repo.Update(ctx, params)
 	if err != nil {
-		if errors.Is(err, ErrProfileNotFound) {
+		switch {
+		case errors.Is(err, ErrProfileNotFound):
 			return Profile{}, errProfileNotFound()
+		case errors.Is(err, ErrLocationRequired):
+			return Profile{}, errLocationInUse()
 		}
 		return Profile{}, apperr.Internal("profile_update_failed", "could not update the profile", err)
 	}

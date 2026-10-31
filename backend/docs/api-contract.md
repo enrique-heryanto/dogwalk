@@ -1,7 +1,6 @@
 # Dogwalk API contract
 
-Covers every route currently registered in `internal/app.Wire`, plus the
-planned location fields on `/me`, marked **not implemented yet**. Base URL is
+Covers every route currently registered in `internal/app.Wire`. Base URL is
 `http://localhost:8080` locally; every route below is under `/api/v1` unless
 noted.
 
@@ -260,7 +259,7 @@ All routes: auth required, any role. Operate on the caller only.
 ```
 
 `avatar_url` is `null` when no avatar is set. `address`, `latitude` and
-`longitude` are the user's location (**not implemented yet**): all three are
+`longitude` are the user's location: all three are
 set, or all three are `null` (a new account has no location). It's the only
 location a user has: a walker's service area is a circle around it (see
 `service_radius_km`, §4). Owners don't need one, since every booking carries
@@ -278,8 +277,7 @@ its own pickup point.
 
 ### PUT `/me`
 
-Full replace of the editable fields. Email isn't editable here. The location
-fields are **not implemented yet**.
+Full replace of the editable fields. Email isn't editable here.
 
 **Request** — `application/json`
 
@@ -294,7 +292,8 @@ fields are **not implemented yet**.
 The location is all-or-nothing: send all three to set it, or omit/`null`
 all three to clear it (full replace, so leaving them out clears a stored
 location). Sending only some of them → `422 location_incomplete`. A caller
-with a walker profile can't clear it → `409 location_required`.
+with a walker profile can't clear it → `409 location_required`; changing it
+is fine (their service area moves with it).
 
 ```json
 {
@@ -1003,7 +1002,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |
 | `walker_profile_exists` | 409 | `POST /me/walker-profile` |
-| `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` (planned) |
+| `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` |
 | `pending_review` | 409 | Booking create, accept (not active yet) |
 | `walker_not_accepting_bookings` | 409 | Booking create |
 | `walker_out_of_range` | 409 | Booking create |
@@ -1018,7 +1017,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `validation_failed` | 422 | Any JSON body route (has `details`) |
 | `self_booking` | 422 | Booking create |
 | `invalid_schedule` | 422 | Booking create |
-| `location_incomplete` | 422 | `PUT /me` (planned) |
+| `location_incomplete` | 422 | `PUT /me` |
 | `avatar_required` | 422 | Avatar uploads |
 | `avatar_too_large` | 422 | Avatar uploads |
 | `avatar_empty` | 422 | Avatar uploads |

@@ -32,8 +32,8 @@ docs: |
 
   There's no location in the body: the service area is a
   `service_radius_km` circle around the user's own `latitude`/`longitude`,
-  so the user must have a location first (`409 location_required`). There's
-  no endpoint to set it yet, so set it in the DB to try this out.
+  so the user must have a location first (`409 location_required`) - set it
+  with Update My Profile.
 
   Every field is required:
   - `service_radius_km` - integer, 1-50.

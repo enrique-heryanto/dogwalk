@@ -18,6 +18,16 @@ func errLocationRequired() *apperr.Error {
 	return apperr.Conflict("location_required", "set your location before creating a walker profile")
 }
 
+// errLocationInUse shares location_required's code: it's the same rule (a
+// walker profile needs a location) hit from the other side.
+func errLocationInUse() *apperr.Error {
+	return apperr.Conflict("location_required", "you can't clear your location while you have a walker profile")
+}
+
+func errLocationIncomplete() *apperr.Error {
+	return apperr.Validation("location_incomplete", "address, latitude and longitude must be set together")
+}
+
 func errWalkerProfileNotFound() *apperr.Error {
 	return apperr.NotFound("walker_profile_not_found", "walker profile not found")
 }

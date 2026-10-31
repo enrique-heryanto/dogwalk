@@ -3,13 +3,17 @@ package user
 import "time"
 
 // Profile is the subset of the users row the profile screen reads and writes.
-// AvatarPath is relative to UPLOAD_DIR and nil when no avatar is set.
+// AvatarPath is relative to UPLOAD_DIR and nil when no avatar is set. The
+// location (Address, Latitude, Longitude) is all set or all nil.
 type Profile struct {
-	ID         int64   `db:"id"`
-	Name       string  `db:"name"`
-	Email      string  `db:"email"`
-	Phone      string  `db:"phone"`
-	AvatarPath *string `db:"avatar_path"`
+	ID         int64    `db:"id"`
+	Name       string   `db:"name"`
+	Email      string   `db:"email"`
+	Phone      string   `db:"phone"`
+	AvatarPath *string  `db:"avatar_path"`
+	Address    *string  `db:"address"`
+	Latitude   *float64 `db:"latitude"`
+	Longitude  *float64 `db:"longitude"`
 }
 
 // WalkerAttributes are the walker-editable fields of a walker profile: the

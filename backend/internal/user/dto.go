@@ -5,25 +5,37 @@ import "time"
 // avatarURLPrefix must match the static mount in internal/app.
 const avatarURLPrefix = "/uploads/"
 
+// UpdateProfileRequest's location fields are pointers so a missing/null one
+// is told apart from "" or 0 (0 is a real latitude). Whether all three are
+// sent together is checked by the service, not here.
 type UpdateProfileRequest struct {
-	Name  string `json:"name" binding:"required,max=100"`
-	Phone string `json:"phone" binding:"required,max=32"`
+	Name      string   `json:"name" binding:"required,max=100"`
+	Phone     string   `json:"phone" binding:"required,max=32"`
+	Address   *string  `json:"address" binding:"omitempty,min=1,max=500"`
+	Latitude  *float64 `json:"latitude" binding:"omitempty,min=-90,max=90"`
+	Longitude *float64 `json:"longitude" binding:"omitempty,min=-180,max=180"`
 }
 
 type ProfileResponse struct {
-	ID        int64   `json:"id"`
-	Name      string  `json:"name"`
-	Email     string  `json:"email"`
-	Phone     string  `json:"phone"`
-	AvatarURL *string `json:"avatar_url"`
+	ID        int64    `json:"id"`
+	Name      string   `json:"name"`
+	Email     string   `json:"email"`
+	Phone     string   `json:"phone"`
+	AvatarURL *string  `json:"avatar_url"`
+	Address   *string  `json:"address"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
 }
 
 func newProfileResponse(p Profile) ProfileResponse {
 	res := ProfileResponse{
-		ID:    p.ID,
-		Name:  p.Name,
-		Email: p.Email,
-		Phone: p.Phone,
+		ID:        p.ID,
+		Name:      p.Name,
+		Email:     p.Email,
+		Phone:     p.Phone,
+		Address:   p.Address,
+		Latitude:  p.Latitude,
+		Longitude: p.Longitude,
 	}
 
 	if p.AvatarPath != nil && *p.AvatarPath != "" {

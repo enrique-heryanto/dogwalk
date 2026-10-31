@@ -22,10 +22,16 @@ docs: |
       "name": "Test Owner",
       "email": "test@example.com",
       "phone": "0000000001",
-      "avatar_url": "/uploads/avatars/9f3c1e.jpg"
+      "avatar_url": "/uploads/avatars/9f3c1e.jpg",
+      "address": "Jl. Sudirman 1, Jakarta",
+      "latitude": -6.21,
+      "longitude": 106.82
     }
   }
   ```
+
+  `address`, `latitude` and `longitude` are all set or all `null` (a new
+  account has no location).
 
   `avatar_url` is `null` when no avatar is set. It's a path, not an absolute
   URL — prefix it with the API origin. Files are served straight off disk from

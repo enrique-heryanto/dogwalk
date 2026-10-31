@@ -82,9 +82,12 @@ func (h *Handler) UpdateMe(c *gin.Context) {
 	}
 
 	profile, err := h.service.Update(c.Request.Context(), UpdateParams{
-		UserID: userID,
-		Name:   req.Name,
-		Phone:  req.Phone,
+		UserID:    userID,
+		Name:      req.Name,
+		Phone:     req.Phone,
+		Address:   req.Address,
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
 	})
 	if err != nil {
 		httpx.Error(c, err)

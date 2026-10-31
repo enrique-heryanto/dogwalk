@@ -5,9 +5,9 @@
 // one-to-one row holding the walker's matchmaking fields; its service area is
 // a radius around the users row's latitude/longitude, so a profile can only
 // be created once the user has a location. Creating one doesn't change the
-// user's role. Only name and phone are editable today — address is becoming a
-// separate collection the user picks from, so it stays read-only until that
-// is designed.
+// user's role. PUT /me edits name, phone and the location (address,
+// latitude, longitude - set together or cleared together; it can't be
+// cleared while a walker profile exists).
 //
 // Routes (all behind middleware.Auth): GET/PUT /api/v1/me,
 // POST/DELETE /api/v1/me/avatar, GET/POST/PUT /api/v1/me/walker-profile,

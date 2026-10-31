@@ -19,7 +19,8 @@ var (
 	// profile (walker_profiles.user_id is the primary key).
 	ErrWalkerProfileExists = errors.New("walker profile already exists")
 	// ErrLocationRequired is returned when the user has no location to center
-	// the walker's service area on.
+	// the walker's service area on, or when clearing it would leave their
+	// walker profile without one.
 	ErrLocationRequired = errors.New("location required")
 	// ErrWalkerProfileNotFound is returned when the user has no walker profile.
 	ErrWalkerProfileNotFound = errors.New("walker profile not found")
@@ -87,7 +88,11 @@ func NewRepository(db *sqlx.DB) *sqlxRepository {
 }
 
 func (r *sqlxRepository) GetByID(ctx context.Context, id int64) (Profile, error) {
-	const query = `SELECT id, name, email, phone, avatar_path FROM users WHERE id = $1`
+	const query = `
+		SELECT id, name, email, phone, avatar_path, address, latitude, longitude
+		FROM users
+		WHERE id = $1
+	`
 
 	var p Profile
 	if err := r.db.GetContext(ctx, &p, query, id); err != nil {
@@ -101,11 +106,59 @@ func (r *sqlxRepository) GetByID(ctx context.Context, id int64) (Profile, error)
 }
 
 func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profile, error) {
-	// email and avatar_path aren't inputs here, so they're the only columns
-	// worth reading back; name and phone come from params.
+	if params.Address != nil {
+		return r.update(ctx, r.db, params)
+	}
+
+	// Clearing the location must not leave a walker profile without one.
+	// The check can't share a statement with the lock: a statement that waits
+	// on CreateWalkerProfile's FOR SHARE still reads with the snapshot it
+	// started with, so it would miss the profile that insert just committed.
+	// Locking first and checking in a later statement (READ COMMITTED takes a
+	// new snapshot) sees it. A CreateWalkerProfile arriving after the lock
+	// waits for this commit and then finds no location.
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Profile{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var id int64
+	if err := tx.GetContext(ctx, &id, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, params.UserID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Profile{}, ErrProfileNotFound
+		}
+		return Profile{}, err
+	}
+
+	var hasWalkerProfile bool
+	if err := tx.GetContext(ctx, &hasWalkerProfile,
+		`SELECT EXISTS (SELECT 1 FROM walker_profiles WHERE user_id = $1)`, params.UserID,
+	); err != nil {
+		return Profile{}, err
+	}
+	if hasWalkerProfile {
+		return Profile{}, ErrLocationRequired
+	}
+
+	p, err := r.update(ctx, tx, params)
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Profile{}, err
+	}
+
+	return p, nil
+}
+
+// update writes the editable columns through q, the pool or Update's
+// transaction. email and avatar_path aren't inputs here, so they're the only
+// columns worth reading back; the rest come from params.
+func (r *sqlxRepository) update(ctx context.Context, q sqlx.QueryerContext, params UpdateParams) (Profile, error) {
 	const query = `
 		UPDATE users
-		SET name = $2, phone = $3, updated_at = now()
+		SET name = $2, phone = $3, address = $4, latitude = $5, longitude = $6, updated_at = now()
 		WHERE id = $1
 		RETURNING email, avatar_path
 	`
@@ -114,7 +167,11 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profi
 		Email      string  `db:"email"`
 		AvatarPath *string `db:"avatar_path"`
 	}
-	if err := r.db.GetContext(ctx, &row, query, params.UserID, params.Name, params.Phone); err != nil {
+	err := sqlx.GetContext(ctx, q, &row, query,
+		params.UserID, params.Name, params.Phone,
+		params.Address, params.Latitude, params.Longitude,
+	)
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Profile{}, ErrProfileNotFound
 		}
@@ -127,6 +184,9 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profi
 		Email:      row.Email,
 		Phone:      params.Phone,
 		AvatarPath: row.AvatarPath,
+		Address:    params.Address,
+		Latitude:   params.Latitude,
+		Longitude:  params.Longitude,
 	}, nil
 }
 
@@ -139,14 +199,18 @@ func (r *sqlxRepository) SetAvatarPath(ctx context.Context, userID int64, path *
 		SET avatar_path = $2, updated_at = now()
 		FROM users AS old
 		WHERE u.id = old.id AND u.id = $1
-		RETURNING old.avatar_path AS previous_avatar_path, u.name, u.email, u.phone
+		RETURNING old.avatar_path AS previous_avatar_path, u.name, u.email, u.phone,
+		          u.address, u.latitude, u.longitude
 	`
 
 	var row struct {
-		Previous *string `db:"previous_avatar_path"`
-		Name     string  `db:"name"`
-		Email    string  `db:"email"`
-		Phone    string  `db:"phone"`
+		Previous  *string  `db:"previous_avatar_path"`
+		Name      string   `db:"name"`
+		Email     string   `db:"email"`
+		Phone     string   `db:"phone"`
+		Address   *string  `db:"address"`
+		Latitude  *float64 `db:"latitude"`
+		Longitude *float64 `db:"longitude"`
 	}
 	if err := r.db.GetContext(ctx, &row, query, userID, path); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -161,6 +225,9 @@ func (r *sqlxRepository) SetAvatarPath(ctx context.Context, userID int64, path *
 		Email:      row.Email,
 		Phone:      row.Phone,
 		AvatarPath: path,
+		Address:    row.Address,
+		Latitude:   row.Latitude,
+		Longitude:  row.Longitude,
 	}, row.Previous, nil
 }
 

@@ -14,16 +14,27 @@ http:
     data: |
       {
         "name": "Updated Owner",
-        "phone": "0812345678"
+        "phone": "0812345678",
+        "address": "Jl. Sudirman 1, Jakarta",
+        "latitude": -6.21,
+        "longitude": 106.82
       }
 
 docs: |
   # Update My Profile
 
-  Replaces the editable profile fields. `name` and `phone` are the only
-  editable fields today and both are required — `address`/`latitude`/
-  `longitude` are deliberately left out until addresses become a collection
-  the user picks from.
+  Full replace of the editable profile fields. Email isn't editable here.
+
+  - `name` - required, max 100 chars.
+  - `phone` - required, max 32 chars.
+  - `address` - optional, non-empty, max 500 chars.
+  - `latitude` - optional, -90 to 90.
+  - `longitude` - optional, -180 to 180.
+
+  The location is all-or-nothing: send all three to set it, or omit/`null`
+  all three to clear it. Since this is a full replace, leaving them out
+  clears a stored location. A user with a walker profile can change their
+  location (the service area moves with it) but not clear it.
 
   ## Success `200`
   Returns the full updated profile, same shape as `GET /api/v1/me`.
@@ -32,5 +43,9 @@ docs: |
   - `400 malformed_request` - body isn't valid JSON, or a field has the wrong type.
   - `422 validation_failed` - missing/invalid fields; `details` lists one
     `{field, code, param?}` entry per failed field.
+  - `422 location_incomplete` - some but not all of `address`, `latitude`,
+    `longitude` sent (no `details`).
   - `401 unauthenticated`
   - `404 profile_not_found`
+  - `409 location_required` - location cleared while the user has a walker
+    profile.
