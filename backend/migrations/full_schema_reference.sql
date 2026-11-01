@@ -124,6 +124,10 @@ CREATE TABLE bookings (
     cancellation_reason    TEXT,
     is_late                BOOLEAN NOT NULL,
 
+    -- reviews (ST11, ST12): NULL until that side submits its review
+    owner_reviewed_at      TIMESTAMPTZ,
+    walker_reviewed_at     TIMESTAMPTZ,                  -- covers the walker's owner and dog reviews
+
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -143,6 +147,12 @@ CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)
     WHERE status = 'awaiting_payment';
 CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_at)
     WHERE status = 'pending';
+
+-- ReviewGate: completed bookings still owing a review.
+CREATE INDEX bookings_owner_review_due_idx ON bookings (owner_id)
+    WHERE status = 'completed' AND owner_reviewed_at IS NULL;
+CREATE INDEX bookings_walker_review_due_idx ON bookings (walker_id)
+    WHERE status = 'completed' AND walker_reviewed_at IS NULL;
 
 CREATE TABLE payments (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -175,15 +185,31 @@ CREATE TABLE messages (
 );
 
 CREATE TABLE reviews (
-    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    booking_id  BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
-    reviewer_id BIGINT NOT NULL REFERENCES users (id),
-    reviewee_id BIGINT NOT NULL REFERENCES users (id),
-    rating      INT NOT NULL,
-    comment     TEXT,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    booking_id    BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
+    reviewer_id   BIGINT NOT NULL REFERENCES users (id),
+    reviewee_id   BIGINT NOT NULL REFERENCES users (id),
+    reviewee_role TEXT NOT NULL,              -- 'walker' | 'pet-owner': the side the reviewee was on
+    rating        INT NOT NULL,
+    comment       TEXT,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (booking_id, reviewer_id)
 );
+
+CREATE INDEX reviews_reviewee_idx ON reviews (reviewee_id, reviewee_role, id DESC) INCLUDE (rating);
+
+-- The walker's review of the booking's dog, submitted with their owner review.
+CREATE TABLE dog_reviews (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    booking_id  BIGINT NOT NULL UNIQUE REFERENCES bookings (id) ON DELETE CASCADE,
+    reviewer_id BIGINT NOT NULL REFERENCES users (id),
+    dog_id      BIGINT NOT NULL REFERENCES dogs (id),
+    rating      INT NOT NULL,
+    comment     TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX dog_reviews_dog_idx ON dog_reviews (dog_id, id DESC) INCLUDE (rating);
 
 CREATE TABLE notifications (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

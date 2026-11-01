@@ -53,6 +53,11 @@ type Booking struct {
 	CancellationReason *string    `db:"cancellation_reason"`
 	IsLate             bool       `db:"is_late"`
 
+	// Set by review once that side has submitted its post-walk review; the
+	// walker's covers both their owner review and their dog review.
+	OwnerReviewedAt  *time.Time `db:"owner_reviewed_at"`
+	WalkerReviewedAt *time.Time `db:"walker_reviewed_at"`
+
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 }

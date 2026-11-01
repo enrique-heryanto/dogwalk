@@ -47,7 +47,7 @@ func ResolveBindError(target any, err error) *apperr.Error {
 		fields := make([]FieldError, 0, len(validationErrs))
 		for _, fe := range validationErrs {
 			fields = append(fields, FieldError{
-				Field: fe.Field(),
+				Field: fieldPath(fe),
 				Code:  fe.Tag(),
 				Param: resolveParam(t, fe.Param()),
 			})
@@ -56,6 +56,17 @@ func ResolveBindError(target any, err error) *apperr.Error {
 	}
 
 	return apperr.Malformed("malformed_request", "request body is malformed")
+}
+
+// fieldPath is the failing field's JSON path from the request root, e.g.
+// "rating" or "dog.rating". Field() alone drops the parents, which would make
+// a nested object's field indistinguishable from a top-level one of the same
+// name. The namespace's first segment is the root struct's Go type name.
+func fieldPath(fe validator.FieldError) string {
+	if _, path, ok := strings.Cut(fe.Namespace(), "."); ok {
+		return path
+	}
+	return fe.Field()
 }
 
 // resolveParam translates a validator param that names a sibling struct field

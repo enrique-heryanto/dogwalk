@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS dog_reviews;
+DROP TABLE IF EXISTS reviews;

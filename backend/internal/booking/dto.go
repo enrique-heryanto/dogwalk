@@ -40,6 +40,8 @@ type BookingResponse struct {
 	CancelledAt          *time.Time `json:"cancelled_at"`
 	CancellationReason   *string    `json:"cancellation_reason"`
 	IsLate               bool       `json:"is_late"`
+	OwnerReviewedAt      *time.Time `json:"owner_reviewed_at"`
+	WalkerReviewedAt     *time.Time `json:"walker_reviewed_at"`
 	CreatedAt            time.Time  `json:"created_at"`
 	UpdatedAt            time.Time  `json:"updated_at"`
 }
@@ -72,6 +74,8 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		CancelledAt:          b.CancelledAt,
 		CancellationReason:   b.CancellationReason,
 		IsLate:               b.IsLate,
+		OwnerReviewedAt:      b.OwnerReviewedAt,
+		WalkerReviewedAt:     b.WalkerReviewedAt,
 		CreatedAt:            b.CreatedAt,
 		UpdatedAt:            b.UpdatedAt,
 	}

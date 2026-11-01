@@ -1,0 +1,54 @@
+info:
+  name: List User Reviews
+  type: http
+  seq: 2
+
+http:
+  url: "{{base_url}}/api/v1/users/{{user_id}}/reviews?as=walker&limit=20"
+  method: GET
+
+docs: |
+  # List User Reviews
+
+  Reviews a user received in one role, newest first, plus their rating in
+  that role. Any signed-in caller. An account can be both walker and owner, so
+  `as` is required and the two are never mixed:
+  - `as=walker` - reviews from owners (the walker preview page).
+  - `as=pet-owner` - reviews from walkers (weighing an incoming request).
+
+  ## Query
+  - `as` - required, `walker` | `pet-owner`.
+  - `limit` - optional, 1-50; omitted or `0` means 20.
+  - `before` - optional, the previous page's `next_cursor`.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "summary": { "average_rating": 4.6, "review_count": 37 },
+      "reviews": [
+        {
+          "id": 91,
+          "booking_id": 12,
+          "reviewee_id": 2,
+          "reviewee_role": "walker",
+          "rating": 5,
+          "comment": "Great walk",
+          "reviewer": { "id": 3, "name": "Ana", "avatar_url": null },
+          "created_at": "2026-10-14T10:00:00Z"
+        }
+      ],
+      "next_cursor": 74
+    }
+  }
+  ```
+  `summary` covers every review in that role, not just this page; `average_rating` is
+  rounded to one decimal and `null` with no reviews. `next_cursor` is `null`
+  on the last page.
+
+  ## Errors
+  - `404 user_not_found`
+  - `422 validation_failed` - `as` missing or invalid, `limit` out of range,
+    `before` <= 0.
+  - `400 malformed_request` - non-integer `limit` / `before`.
+  - `401 unauthenticated`

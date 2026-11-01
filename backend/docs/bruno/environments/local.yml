@@ -8,3 +8,5 @@ variables:
     value: "2"
   - name: booking_id
     value: "1"
+  - name: user_id
+    value: "2"

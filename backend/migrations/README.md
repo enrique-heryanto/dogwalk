@@ -13,6 +13,8 @@ Naming: `NNNNNN_short_name.up.sql` / `NNNNNN_short_name.down.sql`, six-digit zer
 | `000005_create_walker_profiles_table` | `walker_profiles` (one optional row per user) |
 | `000006_drop_users_hourly_rate` | drops `users.hourly_rate` (price is flat for now) |
 | `000007_add_walker_profiles_accepting_bookings` | `walker_profiles.accepting_bookings` (existing rows backfilled `true`) |
+| `000008_create_reviews_tables` | `reviews`, `dog_reviews` (+ per-reviewee / per-dog list indexes) |
+| `000009_add_bookings_review_flags` | `bookings.owner_reviewed_at` / `walker_reviewed_at` (+ partial "review due" indexes for the review gate) |
 
 `full_schema_reference.sql` is a reference-only dump of the end-state schema from
 `documentation/db.dbml` (not `NNNNNN`-named, so golang-migrate ignores it). It lists

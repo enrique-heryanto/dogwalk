@@ -1,0 +1,82 @@
+info:
+  name: Create Review
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/bookings/{{booking_id}}/reviews"
+  method: POST
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |
+      {
+        "rating": 4,
+        "comment": "Owner was on time",
+        "dog": {
+          "rating": 5,
+          "comment": "Very calm"
+        }
+      }
+
+docs: |
+  # Create Review
+
+  The caller's mandatory post-walk review of a `completed` booking (ST11,
+  ST12). Either party can call it; the server works out the caller's side from
+  the booking.
+
+  - **Owner** reviews the walker. Send only `rating` and optional `comment`;
+    sending `dog` is rejected.
+    ```json
+    { "rating": 5, "comment": "Great walk" }
+    ```
+  - **Walker** reviews the owner **and** the dog in one go, so `dog` is
+    required (the body above). Both reviews are written together, or neither
+    is.
+
+  `rating` is 1-5. `comment` is optional, at most 1000 chars, and trimmed (a
+  blank one is stored as `null`). Submitting sets the booking's
+  `owner_reviewed_at` / `walker_reviewed_at`, which lifts that side's
+  `409 pending_review` on booking create / accept once no other completed
+  booking is still unreviewed.
+
+  ## Success `201`
+  ```json
+  {
+    "data": {
+      "review": {
+        "id": 2,
+        "booking_id": 1,
+        "reviewer_id": 2,
+        "reviewee_id": 1,
+        "reviewee_role": "pet-owner",
+        "rating": 4,
+        "comment": "Owner was on time",
+        "created_at": "2026-10-14T10:05:00Z"
+      },
+      "dog_review": {
+        "id": 1,
+        "booking_id": 1,
+        "reviewer_id": 2,
+        "dog_id": 1,
+        "rating": 5,
+        "comment": "Very calm",
+        "created_at": "2026-10-14T10:05:00Z"
+      }
+    }
+  }
+  ```
+  `dog_review` is `null` for the owner.
+
+  ## Errors
+  - `404 booking_not_found` - not a party to it, or non-integer id.
+  - `409 booking_not_completed` - the walk isn't `completed`.
+  - `409 review_already_submitted` - the caller's side already reviewed it
+    (checked before `dog`, so a resubmission always gets this).
+  - `409 dog_review_required` - walker sent no `dog`.
+  - `409 dog_review_not_allowed` - owner sent `dog`.
+  - `422 validation_failed` - e.g. `{"field": "dog.rating", "code": "max", "param": "5"}`.
+  - `400 malformed_request`, `401 unauthenticated`

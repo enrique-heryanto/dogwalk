@@ -29,6 +29,7 @@ type Services struct {
 	Dog     *dog.Service
 	Payment *payment.Service
 	Booking *booking.Service
+	Review  *review.Service
 }
 
 // WireServices builds every domain service and satisfies the interfaces they
@@ -50,13 +51,14 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		SimulateRefunds: cfg.Stripe.SimulateRefunds,
 	})
 	paymentService := payment.NewService(payment.NewRepository(db), cfg.FrontendURL, stripeProvider)
+	reviewService := review.NewService(review.NewRepository(db), postgres.NewTxManager(db))
 
 	bookingService := booking.NewService(booking.Deps{
 		Repo:     booking.NewRepository(db),
 		Tx:       postgres.NewTxManager(db),
 		Payments: paymentService,
 		Dogs:     dogService,
-		Reviews:  review.NewService(),
+		Reviews:  reviewService,
 		Notifier: notification.NewService(),
 		Clock:    clock.Real{},
 	})
@@ -67,6 +69,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Dog:     dogService,
 		Payment: paymentService,
 		Booking: bookingService,
+		Review:  reviewService,
 	}
 }
 
@@ -86,6 +89,7 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 	user.NewHandler(s.User).RegisterRoutes(authed)
 	dog.NewHandler(s.Dog).RegisterRoutes(authed)
 	booking.NewHandler(s.Booking).RegisterRoutes(authed)
+	review.NewHandler(s.Review).RegisterRoutes(authed)
 }
 
 // Jobs are the scheduled jobs cmd/worker runs.

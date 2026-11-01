@@ -1,0 +1,41 @@
+info:
+  name: List Dog Reviews
+  type: http
+  seq: 3
+
+http:
+  url: "{{base_url}}/api/v1/dogs/{{dog_id}}/reviews?limit=20"
+  method: GET
+
+docs: |
+  # List Dog Reviews
+
+  A dog's reviews from walkers, newest first, plus its overall rating - for a
+  walker weighing an incoming request. Any signed-in caller. A deleted dog's
+  reviews are still listed. Paging and `summary` work like List User Reviews;
+  there's no `as`.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "summary": { "average_rating": 5, "review_count": 1 },
+      "reviews": [
+        {
+          "id": 1,
+          "booking_id": 1,
+          "dog_id": 1,
+          "rating": 5,
+          "comment": "Very calm",
+          "reviewer": { "id": 2, "name": "Budi", "avatar_url": null },
+          "created_at": "2026-10-14T10:05:00Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  }
+  ```
+
+  ## Errors
+  - `404 dog_not_found`
+  - `422 validation_failed`, `400 malformed_request`, `401 unauthenticated`

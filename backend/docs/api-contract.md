@@ -30,6 +30,9 @@ noted.
 | POST | `/bookings/:id/cancel` | cookie | `pet-owner` | 200 |
 | POST | `/bookings/:id/accept` | cookie | `walker` | 200 |
 | POST | `/bookings/:id/reject` | cookie | `walker` | 200 |
+| POST | `/bookings/:id/reviews` | cookie | any | 201 |
+| GET | `/users/:id/reviews` | cookie | any | 200 |
+| GET | `/dogs/:id/reviews` | cookie | any | 200 |
 | POST | `/webhooks/payments/:provider` | signature | – | 200 |
 | GET | `/uploads/*` (no `/api/v1`) | – | – | 200 |
 
@@ -93,7 +96,8 @@ Every JSON-body route reports field failures the same way:
 }
 ```
 
-- `field` is the JSON field name.
+- `field` is the JSON field name; a field of a nested object is reported
+  with its path, e.g. `dog.rating`.
 - `code` is the rule that failed: `required`, `email`, `min`, `max`, `gt`,
   `eqfield`, `oneof`, `datetime`, `unique`.
 - `param` is the rule's argument (`"8"`, `"100"`, a sibling JSON field
@@ -145,7 +149,8 @@ rules.
 ### 1.6 IDs, timestamps, money, files
 
 - IDs are integers (`int64`). A non-integer `:id` path param returns that
-  resource's `404` (`dog_not_found` / `booking_not_found`), not a 400.
+  resource's `404` (`dog_not_found` / `booking_not_found` / `user_not_found`),
+  not a 400.
 - Timestamps are RFC 3339 strings (`"2026-10-14T09:00:00Z"`).
 - Money (`total_price`) is an integer in **whole rupiah** (`50000` = Rp 50.000).
 - `avatar_url` is a path relative to the API host (`/uploads/avatars/<hex>.jpg`),
@@ -756,6 +761,8 @@ booking there yet.
   "cancelled_at": null,
   "cancellation_reason": null,
   "is_late": false,
+  "owner_reviewed_at": null,
+  "walker_reviewed_at": null,
   "created_at": "2026-10-13T10:00:00Z",
   "updated_at": "2026-10-13T10:00:00Z"
 }
@@ -769,6 +776,7 @@ booking there yet.
 | `responded_at` | set on accept/reject |
 | `start_code` | 6 digits, set on accept. **Only shown to the owner** — always `null` in the walker's view |
 | `cancelled_at` | set on cancel |
+| `owner_reviewed_at`, `walker_reviewed_at` | set when that side submits its post-walk review. A `completed` booking with the caller's side still `null` is what `409 pending_review` is about |
 | Every nullable field | always present in the JSON, `null` when unset |
 
 ### POST `/bookings` — owner only
@@ -829,7 +837,7 @@ After paying, the provider redirects to
 | 422 | `validation_failed` | Field rules above |
 | 422 | `self_booking` | `walker_id` is the caller's own id (no `details`). Can't happen yet, since only pet-owners book and only walkers are bookable |
 | 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 60 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
-| 409 | `pending_review` | Caller owes a post-walk review (stubbed — never fires yet) |
+| 409 | `pending_review` | Caller has a `completed` booking with `owner_reviewed_at` still `null` |
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
 | 404 | `walker_not_found` | No such walker, or walker has no walker profile or no location set |
 | 409 | `walker_not_accepting_bookings` | Walker has `accepting_bookings` off |
@@ -917,7 +925,7 @@ Confirms a paid booking and issues the owner's `start_code`. No request body.
 |---|---|---|
 | 401 | `unauthenticated` | |
 | 403 | `forbidden_role` | Caller is a pet owner |
-| 409 | `pending_review` | Walker owes a review (stubbed — never fires yet) |
+| 409 | `pending_review` | Walker has a `completed` booking with `walker_reviewed_at` still `null` |
 | 404 | `booking_not_found` | Not theirs, or not paid |
 | 409 | `booking_not_pending` | Status isn't `pending` |
 | 409 | `acceptance_window_expired` | Past `acceptance_deadline_at` |
@@ -940,7 +948,180 @@ Declines a paid booking; the owner is refunded. No request body.
 
 ---
 
-## 7. Payment webhook (server-to-server)
+## 7. Reviews
+
+Post-walk reviews are mandatory (ST11, ST12). Once a booking is `completed`,
+the owner reviews the walker, and the walker reviews the owner **and the dog**
+in one submission. Until a side has reviewed, that user gets
+`409 pending_review` on booking create (owner) or accept (walker). This
+applies to every completed booking they haven't reviewed, not just the
+latest one. Submitting sets the booking's `owner_reviewed_at` /
+`walker_reviewed_at`.
+
+### Review object
+
+```json
+{
+  "id": 1,
+  "booking_id": 12,
+  "reviewer_id": 1,
+  "reviewee_id": 2,
+  "reviewee_role": "walker",
+  "rating": 5,
+  "comment": "Great walk",
+  "created_at": "2026-10-14T10:00:00Z"
+}
+```
+
+`reviewee_role` is the side of the booking the reviewee was on: `walker`
+(written by the owner) or `pet-owner` (written by the walker). An account can
+act as both, so this, not the account's role, separates its walker reviews
+from its owner reviews.
+
+### Dog review object
+
+```json
+{
+  "id": 1,
+  "booking_id": 12,
+  "reviewer_id": 2,
+  "dog_id": 1,
+  "rating": 5,
+  "comment": null,
+  "created_at": "2026-10-14T10:05:00Z"
+}
+```
+
+`rating` is 1–5. A `comment` is trimmed, and a blank one is stored as `null`.
+
+### POST `/bookings/:id/reviews`
+
+Either party of a `completed` booking. The server works out the caller's side
+from the booking.
+
+**Request (owner)**
+
+```json
+{ "rating": 5, "comment": "Great walk" }
+```
+
+**Request (walker)**: `dog` is required.
+
+```json
+{
+  "rating": 4,
+  "comment": "Owner was on time",
+  "dog": { "rating": 5, "comment": "Very calm" }
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `rating` | int | required, 1–5 |
+| `comment` | string | optional, ≤ 1000 chars |
+| `dog` | object | walker: required; owner: must be absent |
+| `dog.rating` | int | required, 1–5 |
+| `dog.comment` | string | optional, ≤ 1000 chars |
+
+**201 Created**
+
+```json
+{
+  "data": {
+    "review": <Review>,
+    "dog_review": <Dog review> // null for the owner
+  }
+}
+```
+
+The walker's two reviews are written together, or neither is.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | |
+| 401 | `unauthenticated` | |
+| 404 | `booking_not_found` | Not a party to it, or non-integer id |
+| 422 | `validation_failed` | Field rules above (nested fields as `dog.rating`) |
+| 409 | `booking_not_completed` | Status isn't `completed` |
+| 409 | `review_already_submitted` | Caller's side already reviewed this booking (checked before `dog`) |
+| 409 | `dog_review_required` | Walker sent no `dog` |
+| 409 | `dog_review_not_allowed` | Owner sent `dog` |
+| 500 | `review_create_failed` | |
+
+### GET `/users/:id/reviews`
+
+Reviews a user received in one role, newest first. Any signed-in caller.
+Since an account can be both a walker and an owner, the role is required and
+the two are never mixed, in the list or in the summary:
+
+- `?as=walker`: reviews from owners about their walking (the walker preview page).
+- `?as=pet-owner`: reviews from walkers about them as an owner (a walker
+  weighing an incoming request).
+
+**Query**
+
+| Param | Rules |
+|---|---|
+| `as` | required, `walker` or `pet-owner` |
+| `limit` | optional, 1–50; omitted or `0` means 20 |
+| `before` | optional, the previous page's `next_cursor` |
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "summary": { "average_rating": 4.6, "review_count": 37 },
+    "reviews": [
+      {
+        "id": 91,
+        "booking_id": 12,
+        "reviewee_id": 2,
+        "reviewee_role": "walker",
+        "rating": 5,
+        "comment": "Great walk",
+        "reviewer": { "id": 3, "name": "Ana", "avatar_url": null },
+        "created_at": "2026-10-14T10:00:00Z"
+      }
+    ],
+    "next_cursor": 74
+  }
+}
+```
+
+- `summary` covers every review the user has in that role, not just this page.
+  `average_rating` is rounded to one decimal, and is `null` when
+  `review_count` is 0.
+- `reviews` is `[]` when there are none. `next_cursor` is `null` on the last
+  page; otherwise pass it as `before` to get the next page.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Non-integer `limit`/`before` |
+| 401 | `unauthenticated` | |
+| 404 | `user_not_found` | |
+| 422 | `validation_failed` | `as` missing or not `walker`/`pet-owner`, `limit` out of range, `before` ≤ 0 |
+| 500 | `review_list_failed` | |
+
+### GET `/dogs/:id/reviews`
+
+A dog's reviews from walkers, newest first, for weighing an incoming
+request. Any signed-in caller. A deleted dog's reviews are still listed.
+Paging (`limit`, `before`) and `summary` work the same as
+`GET /users/:id/reviews`; there's no `as`. Each item has `dog_id` in place of
+`reviewee_id` and `reviewee_role`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Non-integer `limit`/`before` |
+| 401 | `unauthenticated` | |
+| 404 | `dog_not_found` | |
+| 422 | `validation_failed` | |
+| 500 | `review_list_failed` | |
+
+---
+
+## 8. Payment webhook (server-to-server)
 
 ### POST `/webhooks/payments/:provider`
 
@@ -973,7 +1154,7 @@ by the provider's signature. Only `stripe` is registered today
 
 ---
 
-## 8. Static files
+## 9. Static files
 
 ### GET `/uploads/<path>`
 
@@ -986,7 +1167,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 | `code` | Status | Endpoints |
 |---|---|---|
-| `malformed_request` | 400 | Any JSON or multipart body route |
+| `malformed_request` | 400 | Any JSON or multipart body route, review list query |
 | `webhook_too_large` | 400 | Webhook |
 | `malformed_webhook` | 400 | Webhook |
 | `invalid_signature` | 400 | Webhook |
@@ -996,14 +1177,19 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
 | `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |
-| `dog_not_found` | 404 | `/dogs/:id*`, booking create |
+| `dog_not_found` | 404 | `/dogs/:id*` (incl. `GET /dogs/:id/reviews`), booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
+| `user_not_found` | 404 | `GET /users/:id/reviews` |
 | `walker_not_found` | 404 | Booking create |
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |
 | `walker_profile_exists` | 409 | `POST /me/walker-profile` |
 | `location_required` | 409 | `POST /me/walker-profile`, `PUT /me` |
-| `pending_review` | 409 | Booking create, accept (not active yet) |
+| `pending_review` | 409 | Booking create, accept |
+| `booking_not_completed` | 409 | Review create |
+| `review_already_submitted` | 409 | Review create |
+| `dog_review_required` | 409 | Review create (walker) |
+| `dog_review_not_allowed` | 409 | Review create (owner) |
 | `walker_not_accepting_bookings` | 409 | Booking create |
 | `walker_out_of_range` | 409 | Booking create |
 | `walker_unavailable` | 409 | Booking create |

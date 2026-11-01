@@ -162,7 +162,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `booking` | bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
 | `payment` | payments | Should-have |
 | `chat` | messages | ST09, ST10 |
-| `review` | reviews | ST11, ST12 |
+| `review` | reviews, dog_reviews, bookings.owner_reviewed_at / walker_reviewed_at | ST11, ST12 |
 | `notification` | notifications | ST15 |
 
 Every domain package uses the same files:
@@ -189,8 +189,8 @@ actual cross-domain wiring in this app:
 - `booking` is the hub of the graph. It declares four consumer-side interfaces:
   `PaymentProcessor` (implemented by `payment`, to start a checkout, record a confirmed
   payment, refund, or close a checkout),
-  `ReviewGate` (implemented by `review`, to block a new booking until the user's
-  pending reviews are done), `Notifier` (implemented by `notification`, to fire
+  `ReviewGate` (implemented by `review`, to block a new booking or an accept until
+  the user's pending reviews are done), `Notifier` (implemented by `notification`, to fire
   lifecycle notifications), and `DogReader` (implemented by `dog`, to look up the
   active dog on a booking).
 - `payment`'s webhook handler declares a `PaymentConfirmer` interface, implemented by
@@ -200,6 +200,11 @@ actual cross-domain wiring in this app:
 - `chat` declares a `ParticipantChecker` interface, implemented by `booking`, to check
   that the sender is actually the owner or walker on that booking before it lets a
   message through.
+- `review` reads and writes the two review flags on `bookings`
+  (`owner_reviewed_at`, `walker_reviewed_at`) directly in its own repository,
+  rather than through a booking interface: booking already depends on review for
+  its gate, so the reverse dependency would be a construction cycle. The flags
+  are review's columns; booking only reads them back into its responses.
 - `user` gets a user's aggregated rating from `review` through another
   consumer-declared interface, for public profiles.
 - `matchmaking` doesn't call any other domain at all — it queries the `users`,

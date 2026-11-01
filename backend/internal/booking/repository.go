@@ -28,7 +28,7 @@ const bookingColumns = `
 	address, latitude, longitude, instructions, total_price,
 	requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
 	start_code, started_at, ended_at, cancelled_at, cancellation_reason, is_late,
-	created_at, updated_at
+	owner_reviewed_at, walker_reviewed_at, created_at, updated_at
 `
 
 // Every query runs through postgres.Ext, so it joins the service's
@@ -221,7 +221,8 @@ func (r *sqlxRepository) List(ctx context.Context, p Party, userID int64) ([]Boo
 }
 
 // UpdateState writes the lifecycle columns a transition changes. Everything
-// it sets is already on b, so only updated_at is read back.
+// it sets is already on b, so only updated_at is read back. The review flags
+// belong to review and are never written here.
 func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time, error) {
 	const query = `
 		UPDATE bookings
