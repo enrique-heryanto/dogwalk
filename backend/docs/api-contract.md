@@ -728,7 +728,11 @@ booking there yet.
 
 - **Owner** (`pet-owner`) sees every booking they created, any status.
 - **Walker** sees only bookings sent to them **that have been paid**
-  (`paid_at` not null). An unpaid/expired-unpaid booking is invisible to the
+  (`paid_at` not null).
+- An account can be owner on one booking and walker on another. `GET /bookings`
+  returns both sides together, decided per booking by `owner_id`/`walker_id`.
+  `GET /bookings/:id` and the actions below still go by the caller's role
+  (legacy, to be removed). An unpaid/expired-unpaid booking is invisible to the
   walker and returns `404 booking_not_found`.
 - Someone else's booking, a missing id and a non-integer id all return
   `404 booking_not_found`.
@@ -848,10 +852,32 @@ After paying, the provider redirects to
 
 ### GET `/bookings`
 
-Any role; scoped by visibility rules above. Ordered newest first
-(`requested_at` desc, then `id` desc). No pagination or filters yet.
+Every booking the caller is part of, from both sides in one list: all the
+ones they made as owner, plus the paid ones sent to them as walker (visibility
+rules above). The caller's role plays no part. Tell the sides apart by
+comparing `owner_id` / `walker_id` with the caller's id (`GET /me`). Ordered
+newest first (`requested_at` desc, then `id` desc). No pagination or filters
+yet.
 
-**200 OK** → `{ "data": [<Booking>, ...] }` (`[]` when empty)
+**200 OK** → `{ "data": [<Booking list item>, ...] }` (`[]` when empty)
+
+A list item is the [Booking object](#booking-object) plus who and what it's
+for, so a list renders without a request per booking. Each item is shown from
+the caller's side of it: `start_code` is filled in only where the caller is the
+owner, and stays `null` where they're the walker.
+
+```json
+{
+  "id": 1,
+  "...": "every Booking field",
+  "owner":  { "id": 1, "name": "Ana", "avatar_url": null },
+  "walker": { "id": 2, "name": "Budi", "avatar_url": "/uploads/avatars/9f3c.jpg" },
+  "dog":    { "id": 1, "name": "Mochi", "breed": "Toy Poodle", "avatar_url": null }
+}
+```
+
+`dog` is still filled in after the dog is deleted. These three objects are
+only on list items, not on `GET /bookings/:id` or the action responses.
 
 | Status | `code` | When |
 |---|---|---|
@@ -1200,7 +1226,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `booking_not_cancellable` | 409 | Cancel |
 | `booking_not_pending` | 409 | Accept, reject |
 | `acceptance_window_expired` | 409 | Accept, reject |
-| `validation_failed` | 422 | Any JSON body route (has `details`) |
+| `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review lists) (has `details`) |
 | `self_booking` | 422 | Booking create |
 | `invalid_schedule` | 422 | Booking create |
 | `location_incomplete` | 422 | `PUT /me` |

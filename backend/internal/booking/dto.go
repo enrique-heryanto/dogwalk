@@ -2,6 +2,9 @@ package booking
 
 import "time"
 
+// avatarURLPrefix must match the static mount in internal/app.
+const avatarURLPrefix = "/uploads/"
+
 // CreateBookingRequest is the body for POST /bookings: the owner tapping
 // "Book" on a walker from the matchmaking list. Price, walk length and
 // deadlines are never client-supplied - the server derives them.
@@ -104,12 +107,62 @@ type PayResponse struct {
 	Booking     BookingResponse `json:"booking"`
 }
 
-// newBookingListResponse always returns a non-nil slice so an empty list is
-// `"data": []`, not `"data": null`.
-func newBookingListResponse(bookings []Booking, p Party) []BookingResponse {
-	res := make([]BookingResponse, 0, len(bookings))
+type PersonSummaryResponse struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatar_url"`
+}
+
+type DogSummaryResponse struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	Breed     string  `json:"breed"`
+	AvatarURL *string `json:"avatar_url"`
+}
+
+// BookingListItemResponse is a booking in GET /bookings: the booking object
+// plus its owner, walker and dog.
+type BookingListItemResponse struct {
+	BookingResponse
+	Owner  PersonSummaryResponse `json:"owner"`
+	Walker PersonSummaryResponse `json:"walker"`
+	Dog    DogSummaryResponse    `json:"dog"`
+}
+
+func avatarURL(path *string) *string {
+	if path == nil || *path == "" {
+		return nil
+	}
+	url := avatarURLPrefix + *path
+	return &url
+}
+
+func newPersonSummaryResponse(s PersonSummary) PersonSummaryResponse {
+	return PersonSummaryResponse{ID: s.ID, Name: s.Name, AvatarURL: avatarURL(s.AvatarPath)}
+}
+
+// newBookingListResponse maps the caller's bookings from both sides. Each one
+// is shown from the caller's side of that booking (owner_id vs walker_id), so
+// the start code only appears on the ones they own. It always returns a
+// non-nil slice so an empty list is `"data": []`, not `"data": null`.
+func newBookingListResponse(bookings []ListedBooking, userID int64) []BookingListItemResponse {
+	res := make([]BookingListItemResponse, 0, len(bookings))
 	for _, b := range bookings {
-		res = append(res, newBookingResponse(b, p))
+		p := PartyWalker
+		if b.OwnerID == userID {
+			p = PartyOwner
+		}
+		res = append(res, BookingListItemResponse{
+			BookingResponse: newBookingResponse(b.Booking, p),
+			Owner:           newPersonSummaryResponse(b.Owner),
+			Walker:          newPersonSummaryResponse(b.Walker),
+			Dog: DogSummaryResponse{
+				ID:        b.Dog.ID,
+				Name:      b.Dog.Name,
+				Breed:     b.Dog.Breed,
+				AvatarURL: avatarURL(b.Dog.AvatarPath),
+			},
+		})
 	}
 	return res
 }

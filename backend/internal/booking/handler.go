@@ -17,7 +17,7 @@ type BookingService interface {
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
 	Get(ctx context.Context, p Party, userID, bookingID int64) (Booking, error)
-	List(ctx context.Context, p Party, userID int64) ([]Booking, error)
+	List(ctx context.Context, userID int64) ([]ListedBooking, error)
 }
 
 type Handler struct {
@@ -87,14 +87,16 @@ func (h *Handler) List(c *gin.Context) {
 		return
 	}
 
-	party := callerParty(c)
-	bookings, err := h.service.List(c.Request.Context(), party, userID)
+	// Both sides at once, never filtered by role: any account can be owner on
+	// one booking and walker on another. Clients tell them apart by owner_id
+	// and walker_id.
+	bookings, err := h.service.List(c.Request.Context(), userID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 
-	httpx.OK(c, newBookingListResponse(bookings, party))
+	httpx.OK(c, newBookingListResponse(bookings, userID))
 }
 
 func (h *Handler) Get(c *gin.Context) {

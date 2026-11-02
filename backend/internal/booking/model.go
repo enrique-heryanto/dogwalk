@@ -62,6 +62,33 @@ type Booking struct {
 	UpdatedAt time.Time `db:"updated_at"`
 }
 
+// PersonSummary is the owner or walker of a listed booking. AvatarPath is
+// relative to UPLOAD_DIR and nil when no avatar is set.
+type PersonSummary struct {
+	ID         int64   `db:"id"`
+	Name       string  `db:"name"`
+	AvatarPath *string `db:"avatar_path"`
+}
+
+// DogSummary is the dog of a listed booking. A deleted dog is still listed:
+// the booking is part of its walk history.
+type DogSummary struct {
+	ID         int64   `db:"id"`
+	Name       string  `db:"name"`
+	Breed      string  `db:"breed"`
+	AvatarPath *string `db:"avatar_path"`
+}
+
+// ListedBooking is a booking in GET /bookings, with who and what it's for,
+// so a list can be shown without a request per booking (a walker can't read
+// the owner's dog, and there's no public user endpoint).
+type ListedBooking struct {
+	Booking
+	Owner  PersonSummary `db:"owner"`
+	Walker PersonSummary `db:"walker"`
+	Dog    DogSummary    `db:"dog"`
+}
+
 type NewBooking struct {
 	Code              string
 	OwnerID           int64

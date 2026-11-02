@@ -209,10 +209,28 @@ func (r *sqlxRepository) getOne(ctx context.Context, query string, args ...any) 
 	return b, nil
 }
 
-func (r *sqlxRepository) List(ctx context.Context, p Party, userID int64) ([]Booking, error) {
-	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE ` + partyFilter(p, "1") + ` ORDER BY requested_at DESC, id DESC`
+// List returns the caller's bookings from both sides: every one they made,
+// plus the paid ones sent to them as walker (the same visibility partyFilter
+// applies per side). They're selected in a subquery, so bookingColumns stays
+// unqualified, then the owner, walker and dog are joined onto each. The dog
+// join keeps deleted dogs: their bookings are still history.
+func (r *sqlxRepository) List(ctx context.Context, userID int64) ([]ListedBooking, error) {
+	query := `
+		SELECT b.*,
+		       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
+		       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
+		       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
+		FROM (
+			SELECT ` + bookingColumns + ` FROM bookings
+			WHERE (` + partyFilter(PartyOwner, "1") + `) OR (` + partyFilter(PartyWalker, "1") + `)
+		) AS b
+		JOIN users AS o ON o.id = b.owner_id
+		JOIN users AS w ON w.id = b.walker_id
+		JOIN dogs AS d ON d.id = b.dog_id
+		ORDER BY b.requested_at DESC, b.id DESC
+	`
 
-	var bookings []Booking
+	var bookings []ListedBooking
 	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, userID); err != nil {
 		return nil, err
 	}

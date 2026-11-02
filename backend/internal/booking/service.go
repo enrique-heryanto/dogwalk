@@ -66,7 +66,7 @@ type Repository interface {
 	Get(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
-	List(ctx context.Context, p Party, userID int64) ([]Booking, error)
+	List(ctx context.Context, userID int64) ([]ListedBooking, error)
 	UpdateState(ctx context.Context, b Booking) (time.Time, error)
 	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
@@ -508,8 +508,8 @@ func (s *Service) Get(ctx context.Context, p Party, userID, bookingID int64) (Bo
 	return b, nil
 }
 
-func (s *Service) List(ctx context.Context, p Party, userID int64) ([]Booking, error) {
-	bookings, err := s.repo.List(ctx, p, userID)
+func (s *Service) List(ctx context.Context, userID int64) ([]ListedBooking, error) {
+	bookings, err := s.repo.List(ctx, userID)
 	if err != nil {
 		return nil, apperr.Internal("booking_list_failed", "could not load bookings", err)
 	}
