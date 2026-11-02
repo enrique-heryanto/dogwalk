@@ -115,8 +115,34 @@ export type Booking = {
   cancelled_at: string | null
   cancellation_reason: string | null
   is_late: boolean
+  owner_reviewed_at: string | null
+  walker_reviewed_at: string | null
   created_at: string
   updated_at: string
+}
+
+// The caller's side of one booking: owner on some, walker on others. Decided
+// per booking from owner_id/walker_id, never from the user's role.
+export type BookingSide = 'pet-owner' | 'walker'
+
+export type PersonSummary = {
+  id: number
+  name: string
+  avatar_url: string | null
+}
+
+export type DogSummary = {
+  id: number
+  name: string
+  breed: string
+  avatar_url: string | null
+}
+
+// GET /bookings items: the booking plus who and what it's for.
+export type BookingListItem = Booking & {
+  owner: PersonSummary
+  walker: PersonSummary
+  dog: DogSummary
 }
 
 // POST /bookings, POST /bookings/:id/pay. checkout_url is null only when
