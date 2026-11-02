@@ -60,6 +60,13 @@
   --text-hero: 46px;
   --text-hero--line-height: 1.02;
   --text-hero--letter-spacing: -0.025em;
+  /* Landing headline on larger screens (not in tokens.css; the design is phone-only). */
+  --text-hero-md: 60px;
+  --text-hero-md--line-height: 1;
+  --text-hero-md--letter-spacing: -0.03em;
+  --text-hero-lg: 76px;
+  --text-hero-lg--line-height: 0.98;
+  --text-hero-lg--letter-spacing: -0.03em;
   --text-title: 34px;
   --text-title--line-height: 1.08;
   --text-title--letter-spacing: -0.02em;
