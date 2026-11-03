@@ -6,12 +6,12 @@ import { FormAlert } from '@/components/ui/form-alert'
 import { PasswordField } from '@/components/ui/password-field'
 import { PhoneField } from '@/components/ui/phone-field'
 import { TextField } from '@/components/ui/text-field'
+import { phoneCountryCode } from '@/config/app'
 import { paths } from '@/config/paths'
 import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
+import { toFullPhone } from '@/lib/phone'
 import { useRegister } from '../api'
 import { registerSchema } from '../schemas'
-
-const COUNTRY_CODE = '+62'
 
 export function RegisterForm() {
   const navigate = useNavigate()
@@ -26,7 +26,7 @@ export function RegisterForm() {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      await trigger({ ...values, phone: COUNTRY_CODE + values.phone })
+      await trigger({ ...values, phone: toFullPhone(values.phone) })
       // Registering also logs in (the server sets the cookie).
       navigate(paths.home, { replace: true })
     } catch (error) {
@@ -59,7 +59,7 @@ export function RegisterForm() {
         />
         <PhoneField
           label="Phone number"
-          countryCode={COUNTRY_CODE}
+          countryCode={phoneCountryCode}
           autoComplete="tel-national"
           inputMode="tel"
           placeholder="812 3456 7890"

@@ -53,3 +53,7 @@ export const api = {
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   delete: <T = void>(path: string) => request<T>('DELETE', path),
 }
+
+// The session is gone: never had one, or the cookie expired while the page
+// was open. Pages redirect to login on this until an auth guard exists.
+export const isUnauthenticated = (err: unknown) => err instanceof ApiError && err.status === 401

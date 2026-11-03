@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { nationalPhoneSchema } from '@/lib/phone'
 
 // Mirrors the server's rules (dogwalk/backend/docs/api-contract.md §2) so most
 // mistakes are caught before a request.
@@ -15,12 +16,7 @@ export const registerSchema = z
   .object({
     name: z.string().trim().min(1, 'Enter your name'),
     email,
-    // National number only; the form adds the country code. Spaces, dashes
-    // and a leading 0 ("0812…") are dropped.
-    phone: z
-      .string()
-      .transform((value) => value.replace(/[\s-]/g, '').replace(/^0+/, ''))
-      .pipe(z.string().min(1, 'Enter your phone number').regex(/^\d+$/, 'Use digits only')),
+    phone: nationalPhoneSchema,
     password: z
       .string()
       .min(8, 'Use at least 8 characters')

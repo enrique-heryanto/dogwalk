@@ -14,7 +14,10 @@ export const router = createBrowserRouter([
   { path: paths.register, lazy: page(() => import('./routes/auth/register')) },
   {
     Component: AppShell,
-    children: [{ path: paths.home, lazy: page(() => import('./routes/home')) }],
+    children: [
+      { path: paths.home, lazy: page(() => import('./routes/home')) },
+      { path: paths.profile, lazy: page(() => import('./routes/profile')) },
+    ],
   },
   { path: '*', lazy: page(() => import('./routes/not-found')) },
 ])

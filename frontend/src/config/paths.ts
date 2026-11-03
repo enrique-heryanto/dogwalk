@@ -5,6 +5,7 @@ export const paths = {
   home: '/home',
   login: '/login',
   register: '/register',
+  profile: '/profile',
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
@@ -12,7 +13,6 @@ export const paths = {
 
   // Planned: linked from the dashboard but not in app/router.tsx yet, so they
   // show the not-found page until their route lands.
-  profile: '/profile',
   chat: '/chat',
   history: '/history',
   dogs: '/dogs',

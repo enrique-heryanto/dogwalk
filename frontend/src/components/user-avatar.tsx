@@ -3,6 +3,7 @@ import { assetUrl } from '@/utils/format'
 const sizes = {
   sm: 'size-10 text-sm',
   md: 'size-12 text-base',
+  lg: 'size-20 text-2xl',
 }
 
 type UserAvatarProps = {
