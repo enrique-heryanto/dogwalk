@@ -26,7 +26,7 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
   return (
     <Link
       to={paths.booking(booking.id)}
-      className={`flex items-center gap-3 rounded-3xl border bg-surface p-4 motion-safe:transition-colors hover:bg-surface-prefix ${live ? 'border-primary' : 'border-border'}`}
+      className={`flex items-center gap-3 rounded-3xl bg-surface p-4 shadow-card motion-safe:transition-shadow hover:shadow-card-hover ${live ? 'ring-2 ring-primary' : ''}`}
     >
       <UserAvatar name={dog.name} avatarUrl={dog.avatar_url} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">

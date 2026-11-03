@@ -9,7 +9,7 @@ export function MyDogsCard({ dogs }: { dogs: Dog[] }) {
   return (
     <Link
       to={paths.dogs}
-      className="flex h-full flex-col justify-between gap-4 rounded-3xl border border-border bg-surface p-4 motion-safe:transition-colors hover:bg-surface-prefix"
+      className="flex h-full flex-col justify-between gap-4 rounded-3xl bg-surface p-4 shadow-card motion-safe:transition-shadow hover:shadow-card-hover"
     >
       {dogs.length > 0 ? (
         <div className="flex -space-x-3">

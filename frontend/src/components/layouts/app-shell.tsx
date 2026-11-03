@@ -10,30 +10,45 @@ const navItems = [
   { to: paths.history, label: 'History', icon: History },
 ]
 
-// Signed-in pages: content above a bottom nav, in the phone-width column
-// (centered from md up, per the responsive rules).
+// Signed-in pages on a neutral canvas. The nav is a bar attached to the
+// bottom of the screen on phones (top corners rounded, shadow cast upward),
+// and an icon rail floating at the left edge (labels as hover tooltips)
+// from md up.
 export function AppShell() {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-app flex-col">
-      <main className="flex-1 px-page-x pt-[calc(--spacing(6)+env(safe-area-inset-top))] pb-8">
+    <div data-shell="app" className="min-h-dvh bg-canvas md:pl-28">
+      <main className="mx-auto max-w-app px-page-x pt-[calc(--spacing(6)+env(safe-area-inset-top))] pb-[calc(--spacing(24)+env(safe-area-inset-bottom))] md:max-w-2xl md:px-8 md:pt-10 md:pb-12 lg:max-w-5xl">
         <Outlet />
       </main>
+
       <nav
         aria-label="Main"
-        className="sticky bottom-0 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-10 rounded-t-3xl bg-surface px-2 pt-2 pb-[calc(--spacing(2)+env(safe-area-inset-bottom))] shadow-tab-bar md:inset-x-auto md:top-1/2 md:bottom-auto md:left-[calc(--spacing(6)+env(safe-area-inset-left))] md:-translate-y-1/2 md:rounded-3xl md:p-2 md:shadow-nav"
       >
-        <ul className="flex justify-around">
+        <ul className="flex justify-around md:flex-col md:gap-2">
           {navItems.map(({ to, label, icon: Icon }) => (
-            <li key={to}>
+            <li key={to} className="flex-1 md:flex-none">
               <NavLink
                 to={to}
                 end
                 className={({ isActive }) =>
-                  `flex min-w-16 flex-col items-center gap-1 px-3 py-2.5 text-xs font-bold ${isActive ? 'text-primary' : 'text-text-muted hover:text-text'}`
+                  `group relative flex flex-col items-center gap-0.5 rounded-2xl py-1 text-xs font-bold outline-offset-2 md:py-0 ${isActive ? 'text-primary' : 'text-text-muted hover:text-text'}`
                 }
               >
-                <Icon className="size-6" strokeWidth={1.8} aria-hidden="true" />
-                {label}
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={`flex h-9 w-14 items-center justify-center rounded-pill motion-safe:transition-colors md:size-12 md:rounded-2xl ${isActive ? 'bg-apricot-soft' : 'group-hover:bg-canvas'}`}
+                    >
+                      <Icon className="size-6" strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                    {/* Under the icon on phones; a tooltip beside the rail from
+                        md up. opacity-0 still leaves it as the link's name. */}
+                    <span className="md:pointer-events-none md:absolute md:top-1/2 md:left-full md:ml-4 md:-translate-y-1/2 md:rounded-lg md:bg-espresso md:px-2.5 md:py-1.5 md:whitespace-nowrap md:text-text-on-dark md:opacity-0 md:shadow-card md:motion-safe:transition-opacity md:group-hover:opacity-100 md:group-focus-visible:opacity-100">
+                      {label}
+                    </span>
+                  </>
+                )}
               </NavLink>
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { PawPrint } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, Navigate } from 'react-router'
 import type { SWRResponse } from 'swr'
@@ -58,9 +59,11 @@ export default function HomeRoute() {
       ? { latitude: me.data.latitude, longitude: me.data.longitude }
       : null
 
+  // Phones: one column. md: the same column, wider. lg: the dashboard on the
+  // left, Upcoming as a sidebar on the right.
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex min-h-12 items-center justify-between gap-4">
+    <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-x-8 lg:gap-y-8">
+      <header className="flex min-h-12 items-center justify-between gap-4 lg:col-span-2">
         <QueryState
           query={me}
           what="your profile"
@@ -75,11 +78,15 @@ export default function HomeRoute() {
             <>
               <div>
                 <p className="text-helper text-text-muted">Welcome back</p>
-                <h1 className="font-display text-2xl font-extrabold">
+                <h1 className="font-display text-2xl font-extrabold md:text-3xl">
                   Hi, {profile.name.split(' ')[0]}
                 </h1>
               </div>
-              <Link to={paths.profile} aria-label="Your profile" className="rounded-full">
+              <Link
+                to={paths.profile}
+                aria-label="Your profile"
+                className="rounded-full shadow-card ring-3 ring-surface"
+              >
                 <UserAvatar name={profile.name} avatarUrl={profile.avatar_url} />
               </Link>
             </>
@@ -87,43 +94,55 @@ export default function HomeRoute() {
         </QueryState>
       </header>
 
-      {/* Only shown when there's something to answer. While loading, or if
-          /bookings fails, it stays hidden; the Upcoming section reports it. */}
-      {requests.length > 0 && (
-        <IncomingRequestsCard requests={requests} origin={origin} now={now} />
-      )}
+      <div className="flex flex-col gap-6">
+        {/* Only shown when there's something to answer. While loading, or if
+            /bookings fails, it stays hidden; the Upcoming section reports it. */}
+        {requests.length > 0 && (
+          <IncomingRequestsCard requests={requests} origin={origin} now={now} />
+        )}
 
-      <section className="relative overflow-hidden rounded-3xl bg-mahogany p-5 text-text-on-dark">
-        {/* Photo goes here once the asset exists:
-            <img className="absolute inset-0 size-full object-cover" alt="" />.
-            Until then the mahogany background stands in. */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-linear-to-b from-scrim-mid/0 via-scrim-mid/40 to-scrim/90"
-        />
-        <div className="relative flex min-h-36 flex-col justify-end gap-4">
-          <h2 className="font-display text-2xl font-extrabold">
-            Time for a <Highlight tone="dark">walk</Highlight>?
-          </h2>
-          <ButtonLink to={paths.bookSchedule} variant="primary-on-dark" className="self-start px-6">
-            Book now
-          </ButtonLink>
+        <section className="relative overflow-hidden rounded-3xl bg-mahogany p-5 text-text-on-dark shadow-card md:p-7">
+          {/* Photo goes here once the asset exists:
+              <img className="absolute inset-0 size-full object-cover" alt="" />.
+              Until then the mahogany background and the paw stand in. */}
+          <PawPrint
+            aria-hidden="true"
+            strokeWidth={1.4}
+            className="absolute top-4 right-4 size-24 -rotate-12 text-apricot/15 md:top-6 md:right-6 md:size-36"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-linear-to-b from-scrim-mid/0 via-scrim-mid/40 to-scrim/90"
+          />
+          <div className="relative flex min-h-36 flex-col justify-end gap-4 md:min-h-48">
+            <div className="flex flex-col gap-1">
+              <h2 className="font-display text-2xl font-extrabold md:text-4xl">
+                Time for a <Highlight tone="dark">walk</Highlight>?
+              </h2>
+              <p className="text-helper text-text-on-dark-muted md:text-base">
+                Find a trusted walker near you.
+              </p>
+            </div>
+            <ButtonLink to={paths.bookSchedule} variant="primary-on-dark" className="self-start px-6">
+              Book now
+            </ButtonLink>
+          </div>
+        </section>
+
+        <div className="grid grid-cols-2 gap-3 md:gap-4">
+          <QueryState query={dogs} what="your dogs" placeholder={<Skeleton className="h-32" />}>
+            {(list) => <MyDogsCard dogs={list} />}
+          </QueryState>
+          {/* data is null (not undefined) for "no walker profile", which is
+              loaded data: the card shows "Become a walker". */}
+          <QueryState
+            query={walkerProfile}
+            what="your walker profile"
+            placeholder={<Skeleton className="h-32" />}
+          >
+            {(profile) => <WalkerProfileCard profile={profile} />}
+          </QueryState>
         </div>
-      </section>
-
-      <div className="grid grid-cols-2 gap-3">
-        <QueryState query={dogs} what="your dogs" placeholder={<Skeleton className="h-32" />}>
-          {(list) => <MyDogsCard dogs={list} />}
-        </QueryState>
-        {/* data is null (not undefined) for "no walker profile", which is
-            loaded data: the card shows "Become a walker". */}
-        <QueryState
-          query={walkerProfile}
-          what="your walker profile"
-          placeholder={<Skeleton className="h-32" />}
-        >
-          {(profile) => <WalkerProfileCard profile={profile} />}
-        </QueryState>
       </div>
 
       <section aria-labelledby="upcoming-heading" className="flex flex-col gap-3">
@@ -148,7 +167,7 @@ export default function HomeRoute() {
         >
           {(list) =>
             list.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-border p-6 text-center">
+              <div className="rounded-3xl border-2 border-dashed border-line p-6 text-center">
                 <p className="font-bold">No walks coming up</p>
                 <p className="text-helper text-text-muted">Booked walks will show up here.</p>
               </div>
@@ -248,7 +267,7 @@ function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`rounded-3xl bg-surface-muted motion-safe:animate-pulse ${className ?? ''}`}
+      className={`rounded-3xl bg-canvas-muted motion-safe:animate-pulse ${className ?? ''}`}
     />
   )
 }

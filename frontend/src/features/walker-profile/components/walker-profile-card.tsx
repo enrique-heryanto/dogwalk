@@ -9,7 +9,7 @@ export function WalkerProfileCard({ profile }: { profile: WalkerProfile | null }
   return (
     <Link
       to={paths.walkerSetup}
-      className="flex h-full flex-col justify-between gap-4 rounded-3xl border border-border bg-surface p-4 motion-safe:transition-colors hover:bg-surface-prefix"
+      className="flex h-full flex-col justify-between gap-4 rounded-3xl bg-surface p-4 shadow-card motion-safe:transition-shadow hover:shadow-card-hover"
     >
       <span className="flex size-10 items-center justify-center rounded-full bg-apricot-soft text-primary">
         <Footprints className="size-5" aria-hidden="true" />

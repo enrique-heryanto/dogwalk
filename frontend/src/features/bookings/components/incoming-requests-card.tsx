@@ -26,13 +26,13 @@ export function IncomingRequestsCard({ requests, origin, now }: IncomingRequests
   return (
     <section
       aria-labelledby="incoming-heading"
-      className="flex flex-col gap-3 rounded-3xl border border-border bg-surface p-4"
+      className="flex flex-col gap-3 rounded-3xl bg-surface p-4 shadow-card"
     >
       <h2 id="incoming-heading" className="font-display text-lg font-extrabold">
         Incoming requests
       </h2>
 
-      <div className="flex items-start gap-3 rounded-2xl bg-bg p-3">
+      <div className="flex items-start gap-3 rounded-2xl bg-canvas p-3">
         <UserAvatar name={next.owner.name} avatarUrl={next.owner.avatar_url} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-helper text-text-muted">
           <p className="text-base leading-snug font-bold break-words text-text">

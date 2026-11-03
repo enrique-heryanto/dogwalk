@@ -27,6 +27,11 @@
   --color-surface-muted: #f1e2d6;
   --color-surface-prefix: #f6ece4;
   --color-cream-button: #fff4ec;
+  /* Signed-in pages (AppShell): a soft neutral canvas instead of the cream bg,
+     with white cards lifted off it by shadow rather than borders. */
+  --color-canvas: #f5f5f3;
+  --color-canvas-muted: #ebeae7;
+  --color-line: #e2e0dc;
 
   /* Text */
   --color-text: #2a1711;
@@ -92,10 +97,19 @@
   --shadow-button: 0 6px 0 var(--color-primary-shadow);
   --shadow-button-on-dark: 0 6px 0 rgb(40 12 5 / 0.45);
   --shadow-focus: 0 0 0 4px rgb(168 67 42 / 0.15);
+  --shadow-card: 0 1px 2px rgb(42 23 17 / 0.04), 0 4px 14px rgb(42 23 17 / 0.05);
+  --shadow-card-hover: 0 2px 4px rgb(42 23 17 / 0.05), 0 10px 26px rgb(42 23 17 / 0.09);
+  --shadow-nav: 0 2px 6px rgb(42 23 17 / 0.06), 0 12px 32px rgb(42 23 17 / 0.14);
+  /* The phone nav sits on the bottom edge, so its shadow is cast upward. */
+  --shadow-tab-bar: 0 -1px 3px rgb(42 23 17 / 0.05), 0 -8px 24px rgb(42 23 17 / 0.08);
 }
 
 @layer base {
   body {
     @apply bg-bg text-text;
+  }
+  /* The AppShell's canvas also covers the overscroll area behind the page. */
+  body:has([data-shell='app']) {
+    @apply bg-canvas;
   }
 }
