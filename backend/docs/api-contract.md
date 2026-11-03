@@ -4,37 +4,43 @@ Covers every route currently registered in `internal/app.Wire`. Base URL is
 `http://localhost:8080` locally; every route below is under `/api/v1` unless
 noted.
 
-| Method | Path | Auth | Role | Success |
-|---|---|---|---|---|
-| POST | `/auth/register` | – | – | 201 |
-| POST | `/auth/login` | – | – | 200 |
-| GET | `/me` | cookie | any | 200 |
-| PUT | `/me` | cookie | any | 200 |
-| POST | `/me/avatar` | cookie | any | 200 |
-| DELETE | `/me/avatar` | cookie | any | 200 |
-| POST | `/me/walker-profile` | cookie | any | 201 |
-| GET | `/me/walker-profile` | cookie | any | 200 |
-| PUT | `/me/walker-profile` | cookie | any | 200 |
-| PUT | `/me/walker-profile/accepting-bookings` | cookie | any | 200 |
-| POST | `/dogs` | cookie | any | 201 |
-| GET | `/dogs` | cookie | any | 200 |
-| GET | `/dogs/:id` | cookie | any | 200 |
-| PUT | `/dogs/:id` | cookie | any | 200 |
-| DELETE | `/dogs/:id` | cookie | any | 204 |
-| POST | `/dogs/:id/avatar` | cookie | any | 200 |
-| DELETE | `/dogs/:id/avatar` | cookie | any | 200 |
-| POST | `/bookings` | cookie | `pet-owner` | 201 |
-| GET | `/bookings` | cookie | any | 200 |
-| GET | `/bookings/:id` | cookie | any | 200 |
-| POST | `/bookings/:id/pay` | cookie | `pet-owner` | 200 |
-| POST | `/bookings/:id/cancel` | cookie | `pet-owner` | 200 |
-| POST | `/bookings/:id/accept` | cookie | `walker` | 200 |
-| POST | `/bookings/:id/reject` | cookie | `walker` | 200 |
-| POST | `/bookings/:id/reviews` | cookie | any | 201 |
-| GET | `/users/:id/reviews` | cookie | any | 200 |
-| GET | `/dogs/:id/reviews` | cookie | any | 200 |
-| POST | `/webhooks/payments/:provider` | signature | – | 200 |
-| GET | `/uploads/*` (no `/api/v1`) | – | – | 200 |
+There are no account roles. Every account can book walks as a pet owner, and
+is a walker if it has a [walker profile](#4-walker-profile-mewalker-profile).
+Where an action belongs to one side of a booking (pay/cancel: its owner;
+accept/reject: its walker), that's decided by the booking's `owner_id` /
+`walker_id`, and anyone else gets `404 booking_not_found`.
+
+| Method | Path | Auth | Success |
+|---|---|---|---|
+| POST | `/auth/register` | – | 201 |
+| POST | `/auth/login` | – | 200 |
+| GET | `/me` | cookie | 200 |
+| PUT | `/me` | cookie | 200 |
+| POST | `/me/avatar` | cookie | 200 |
+| DELETE | `/me/avatar` | cookie | 200 |
+| POST | `/me/walker-profile` | cookie | 201 |
+| GET | `/me/walker-profile` | cookie | 200 |
+| PUT | `/me/walker-profile` | cookie | 200 |
+| PUT | `/me/walker-profile/accepting-bookings` | cookie | 200 |
+| POST | `/dogs` | cookie | 201 |
+| GET | `/dogs` | cookie | 200 |
+| GET | `/dogs/:id` | cookie | 200 |
+| PUT | `/dogs/:id` | cookie | 200 |
+| DELETE | `/dogs/:id` | cookie | 204 |
+| POST | `/dogs/:id/avatar` | cookie | 200 |
+| DELETE | `/dogs/:id/avatar` | cookie | 200 |
+| POST | `/bookings` | cookie | 201 |
+| GET | `/bookings` | cookie | 200 |
+| GET | `/bookings/:id` | cookie | 200 |
+| POST | `/bookings/:id/pay` | cookie | 200 |
+| POST | `/bookings/:id/cancel` | cookie | 200 |
+| POST | `/bookings/:id/accept` | cookie | 200 |
+| POST | `/bookings/:id/reject` | cookie | 200 |
+| POST | `/bookings/:id/reviews` | cookie | 201 |
+| GET | `/users/:id/reviews` | cookie | 200 |
+| GET | `/dogs/:id/reviews` | cookie | 200 |
+| POST | `/webhooks/payments/:provider` | signature | 200 |
+| GET | `/uploads/*` (no `/api/v1`) | – | 200 |
 
 ---
 
@@ -72,7 +78,6 @@ Error:
 |---|---|---|
 | 400 | malformed | Body isn't parseable (bad JSON syntax, wrong JSON type, bad timestamp format, not multipart), or a webhook that can't be verified/read |
 | 401 | unauthorized | Missing/invalid session, or bad login credentials |
-| 403 | forbidden | Authenticated, but the route is for the other role |
 | 404 | not_found | Resource doesn't exist **or isn't yours** (indistinguishable on purpose) |
 | 409 | conflict | Request is well-formed but conflicts with current state |
 | 422 | validation | A field fails a shape rule |
@@ -136,14 +141,7 @@ Every authenticated route can return:
 { "error": { "code": "unauthenticated", "message": "authentication required" } }
 ```
 
-Role-guarded routes can additionally return:
-
-```json
-// 403
-{ "error": { "code": "forbidden_role", "message": "this action is not available for your account type" } }
-```
-
-Check order on a guarded route: `401` → `403` → body (`400`/`422`) → business
+Check order on an authenticated route: `401` → body (`400`/`422`) → business
 rules.
 
 ### 1.6 IDs, timestamps, money, files
@@ -174,8 +172,9 @@ A wrong method is a 404, not a 405 — Gin's method-not-allowed handling is off.
 
 ### POST `/auth/register`
 
-Creates a `pet-owner` account and logs it in (sets the cookie). Role isn't
-client-selectable; walker accounts come from a separate flow.
+Creates an account and logs it in (sets the cookie). The account can book
+walks right away; it becomes a walker by creating a walker profile
+(`POST /me/walker-profile`).
 
 **Request** — `application/json`
 
@@ -200,7 +199,7 @@ client-selectable; walker accounts come from a separate flow.
 **201 Created** + `Set-Cookie: access_token=...`
 
 ```json
-{ "data": { "id": 1, "email": "owner@example.com", "role": "pet-owner" } }
+{ "data": { "id": 1, "email": "owner@example.com" } }
 ```
 
 **Errors**
@@ -228,10 +227,8 @@ client-selectable; walker accounts come from a separate flow.
 **200 OK** + `Set-Cookie: access_token=...`
 
 ```json
-{ "data": { "id": 1, "email": "owner@example.com", "role": "pet-owner" } }
+{ "data": { "id": 1, "email": "owner@example.com" } }
 ```
-
-`role` is `"pet-owner"` or `"walker"` — use it to pick which UI to show.
 
 **Errors**
 
@@ -246,7 +243,7 @@ client-selectable; walker accounts come from a separate flow.
 
 ## 3. Profile (`/me`)
 
-All routes: auth required, any role. Operate on the caller only.
+All routes: auth required. Operate on the caller only.
 
 ### Profile object
 
@@ -363,14 +360,13 @@ Clears the avatar (idempotent — succeeds even when none is set).
 
 ## 4. Walker profile (`/me/walker-profile`)
 
-All routes: auth required, any role. Operate on the caller only.
+All routes: auth required. Operate on the caller only.
 
 A walker profile is optional and one-to-one with the user: nobody has one
-after registering, and a user creates at most one. It holds what walker
-matchmaking filters on, plus `accepting_bookings`, the walker's on/off
-switch. Creating one does **not** change the user's role (it stays
-`pet-owner`), and `/bookings/:id/accept` and `/reject` still check for role
-`walker`. How a user becomes a walker is still undecided.
+after registering, and a user creates at most one. **Having one is what
+makes a user a walker** (there are no account roles; the same account keeps
+booking walks for its own dogs). It holds what walker matchmaking filters
+on, plus `accepting_bookings`, the walker's on/off switch.
 
 A walker can only be booked while they have a walker profile **and**
 `accepting_bookings` is `true`: `POST /bookings` returns `404
@@ -536,7 +532,7 @@ full walker profile (the rest is unchanged, so the client already has it):
 
 ## 5. Dogs
 
-All routes: auth required, any role. A caller only ever sees their own,
+All routes: auth required. A caller only ever sees their own,
 non-deleted dogs — another owner's dog, a deleted dog, a missing id and a
 non-integer id all return the same `404 dog_not_found`.
 
@@ -726,14 +722,16 @@ booking there yet.
 
 ### Visibility
 
-- **Owner** (`pet-owner`) sees every booking they created, any status.
-- **Walker** sees only bookings sent to them **that have been paid**
-  (`paid_at` not null).
-- An account can be owner on one booking and walker on another. `GET /bookings`
-  returns both sides together, decided per booking by `owner_id`/`walker_id`.
-  `GET /bookings/:id` and the actions below still go by the caller's role
-  (legacy, to be removed). An unpaid/expired-unpaid booking is invisible to the
-  walker and returns `404 booking_not_found`.
+An account can be owner on one booking and walker on another; the side is
+decided per booking by `owner_id` / `walker_id`, never by the account.
+
+- As **owner**, the caller sees every booking they created, any status.
+- As **walker**, the caller sees only bookings sent to them **that have been
+  paid** (`paid_at` not null). An unpaid/expired-unpaid booking is invisible
+  to the walker and returns `404 booking_not_found`.
+- `GET /bookings` and `GET /bookings/:id` show both sides. Pay and cancel only
+  find bookings where the caller is the owner; accept and reject only those
+  where they're the (paid) walker. Anything else is `404 booking_not_found`.
 - Someone else's booking, a missing id and a non-integer id all return
   `404 booking_not_found`.
 
@@ -783,9 +781,12 @@ booking there yet.
 | `owner_reviewed_at`, `walker_reviewed_at` | set when that side submits its post-walk review. A `completed` booking with the caller's side still `null` is what `409 pending_review` is about |
 | Every nullable field | always present in the JSON, `null` when unset |
 
-### POST `/bookings` — owner only
+### POST `/bookings`
 
-Holds the walker's slot as `awaiting_payment` and opens the checkout.
+Holds the walker's slot as `awaiting_payment` and opens the checkout. Any
+account can book (it's the owner of the new booking), for one of its own
+dogs. The walker is any other user with a walker profile that's accepting
+bookings.
 
 **Request** — `application/json`
 
@@ -836,14 +837,13 @@ After paying, the provider redirects to
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
-| 403 | `forbidden_role` | Caller is a walker |
 | 400 | `malformed_request` | Bad JSON, wrong types, non-RFC 3339 `scheduled_at` |
 | 422 | `validation_failed` | Field rules above |
-| 422 | `self_booking` | `walker_id` is the caller's own id (no `details`). Can't happen yet, since only pet-owners book and only walkers are bookable |
+| 422 | `self_booking` | `walker_id` is the caller's own id (no `details`) |
 | 422 | `invalid_schedule` | Message is one of: `scheduled_at must be on a 30-minute boundary`, `scheduled_at must be at least 60 minutes from now`, `scheduled_at must be within 7 days from now` (no `details`) |
 | 409 | `pending_review` | Caller has a `completed` booking with `owner_reviewed_at` still `null` |
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
-| 404 | `walker_not_found` | No such walker, or walker has no walker profile or no location set |
+| 404 | `walker_not_found` | No such user, or they have no walker profile or no location set |
 | 409 | `walker_not_accepting_bookings` | Walker has `accepting_bookings` off |
 | 409 | `walker_out_of_range` | Walker is more than 10 km from the pickup point |
 | 409 | `walker_unavailable` | Walker already has an overlapping held/confirmed booking |
@@ -886,6 +886,9 @@ only on list items, not on `GET /bookings/:id` or the action responses.
 
 ### GET `/bookings/:id`
 
+A booking the caller is on either side of (visibility rules above), shown
+from their side: `start_code` only appears when they're the owner.
+
 **200 OK** → `{ "data": <Booking> }`
 
 | Status | `code` | When |
@@ -894,7 +897,7 @@ only on list items, not on `GET /bookings/:id` or the action responses.
 | 404 | `booking_not_found` | |
 | 500 | `booking_read_failed` | |
 
-### POST `/bookings/:id/pay` — owner only
+### POST `/bookings/:id/pay` — the booking's owner
 
 Returns the checkout URL for an unpaid booking — the same URL while the
 checkout is open ("continue payment"), a new one otherwise. Does **not**
@@ -916,14 +919,13 @@ Unlike create, `checkout_url` is never `null` here.
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
-| 403 | `forbidden_role` | |
 | 404 | `booking_not_found` | |
 | 409 | `booking_not_payable` | Status isn't `awaiting_payment` |
 | 409 | `payment_window_expired` | Past `payment_deadline_at` |
 | 409 | `payment_already_made` | Paid, but the confirmation webhook hasn't landed yet — poll the booking |
 | 500 | `booking_pay_failed`, `payment_read_failed`, `checkout_create_failed`, `payment_record_failed` | |
 
-### POST `/bookings/:id/cancel` — owner only
+### POST `/bookings/:id/cancel` — the booking's owner
 
 Allowed only from `awaiting_payment` (checkout is closed) or `pending`
 (payment refunded, walker notified). No request body. Cancelling a
@@ -934,14 +936,15 @@ Allowed only from `awaiting_payment` (checkout is closed) or `pending`
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
-| 403 | `forbidden_role` | |
 | 404 | `booking_not_found` | |
 | 409 | `booking_not_cancellable` | Any status other than `awaiting_payment` / `pending` |
 | 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `payment_update_failed`, `refund_failed`, `refund_record_failed` | |
 
-### POST `/bookings/:id/accept` — walker only
+### POST `/bookings/:id/accept` — the booking's walker
 
 Confirms a paid booking and issues the owner's `start_code`. No request body.
+Works even while the walker's `accepting_bookings` is off: that switch only
+stops new bookings.
 
 **200 OK** → `{ "data": <Booking, status "confirmed", responded_at set, start_code null> }`
 
@@ -950,14 +953,13 @@ Confirms a paid booking and issues the owner's `start_code`. No request body.
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
-| 403 | `forbidden_role` | Caller is a pet owner |
 | 409 | `pending_review` | Walker has a `completed` booking with `walker_reviewed_at` still `null` |
-| 404 | `booking_not_found` | Not theirs, or not paid |
+| 404 | `booking_not_found` | Caller isn't its walker, or it's not paid |
 | 409 | `booking_not_pending` | Status isn't `pending` |
 | 409 | `acceptance_window_expired` | Past `acceptance_deadline_at` |
 | 500 | `booking_accept_failed`, `review_check_failed` | |
 
-### POST `/bookings/:id/reject` — walker only
+### POST `/bookings/:id/reject` — the booking's walker
 
 Declines a paid booking; the owner is refunded. No request body.
 
@@ -966,7 +968,6 @@ Declines a paid booking; the owner is refunded. No request body.
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
-| 403 | `forbidden_role` | |
 | 404 | `booking_not_found` | |
 | 409 | `booking_not_pending` | |
 | 409 | `acceptance_window_expired` | |
@@ -1199,7 +1200,6 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `invalid_signature` | 400 | Webhook |
 | `unauthenticated` | 401 | Every authenticated route |
 | `invalid_credentials` | 401 | Login |
-| `forbidden_role` | 403 | Booking create/pay/cancel/accept/reject |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
 | `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |

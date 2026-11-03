@@ -21,7 +21,7 @@ func NewRepository(db *sqlx.DB) *sqlxRepository {
 }
 
 func (r *sqlxRepository) GetByEmail(ctx context.Context, email string) (User, error) {
-	const query = `SELECT id, email, password_hash, role FROM users WHERE email = $1`
+	const query = `SELECT id, email, password_hash FROM users WHERE email = $1`
 
 	var u User
 	err := r.db.GetContext(ctx, &u, query, email)
@@ -37,13 +37,13 @@ func (r *sqlxRepository) GetByEmail(ctx context.Context, email string) (User, er
 
 func (r *sqlxRepository) Create(ctx context.Context, u NewUser) (User, error) {
 	const query = `
-		INSERT INTO users (role, email, password_hash, name, phone)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO users (email, password_hash, name, phone)
+		VALUES ($1, $2, $3, $4)
 		RETURNING id
 	`
 
 	var id int64
-	err := r.db.GetContext(ctx, &id, query, u.Role, u.Email, u.PasswordHash, u.Name, u.Phone)
+	err := r.db.GetContext(ctx, &id, query, u.Email, u.PasswordHash, u.Name, u.Phone)
 	if err != nil {
 		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" {
 			return User{}, ErrEmailTaken
@@ -55,6 +55,5 @@ func (r *sqlxRepository) Create(ctx context.Context, u NewUser) (User, error) {
 		ID:           id,
 		Email:        u.Email,
 		PasswordHash: u.PasswordHash,
-		Role:         u.Role,
 	}, nil
 }

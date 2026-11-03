@@ -14,10 +14,7 @@ import (
 
 const cookieName = "access_token"
 
-const (
-	ContextUserID = "auth_user_id"
-	ContextRole   = "auth_role"
-)
+const ContextUserID = "auth_user_id"
 
 // SetAuthCookie writes the signed JWT as an HttpOnly cookie so it's never
 // reachable from client-side JS (XSS mitigation). Secure is left false for
@@ -35,7 +32,7 @@ func ClearAuthCookie(c *gin.Context) {
 }
 
 // Auth reads the JWT from the auth cookie, verifies it against secret, and
-// stores the user ID and role on the Gin context. It aborts with 401 if the
+// stores the user ID on the Gin context. It aborts with 401 if the
 // cookie is missing, malformed, expired, or signed with a different secret.
 func Auth(secret string) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -61,7 +58,6 @@ func Auth(secret string) gin.HandlerFunc {
 		}
 
 		c.Set(ContextUserID, userID)
-		c.Set(ContextRole, claims.Role)
 		c.Next()
 	}
 }
@@ -75,17 +71,6 @@ func UserID(c *gin.Context) (int64, bool) {
 	}
 	id, ok := v.(int64)
 	return id, ok
-}
-
-// Role returns the authenticated user's role, set by Auth. ok is false if
-// Auth hasn't run on this route.
-func Role(c *gin.Context) (string, bool) {
-	v, ok := c.Get(ContextRole)
-	if !ok {
-		return "", false
-	}
-	role, ok := v.(string)
-	return role, ok
 }
 
 func errUnauthenticated() *apperr.Error {

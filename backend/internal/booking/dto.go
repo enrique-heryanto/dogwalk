@@ -141,6 +141,15 @@ func newPersonSummaryResponse(s PersonSummary) PersonSummaryResponse {
 	return PersonSummaryResponse{ID: s.ID, Name: s.Name, AvatarURL: avatarURL(s.AvatarPath)}
 }
 
+// partyOf is the caller's side of a booking they can see. A user can't book
+// themselves, so they're never both.
+func partyOf(b Booking, userID int64) Party {
+	if b.OwnerID == userID {
+		return PartyOwner
+	}
+	return PartyWalker
+}
+
 // newBookingListResponse maps the caller's bookings from both sides. Each one
 // is shown from the caller's side of that booking (owner_id vs walker_id), so
 // the start code only appears on the ones they own. It always returns a
@@ -148,12 +157,8 @@ func newPersonSummaryResponse(s PersonSummary) PersonSummaryResponse {
 func newBookingListResponse(bookings []ListedBooking, userID int64) []BookingListItemResponse {
 	res := make([]BookingListItemResponse, 0, len(bookings))
 	for _, b := range bookings {
-		p := PartyWalker
-		if b.OwnerID == userID {
-			p = PartyOwner
-		}
 		res = append(res, BookingListItemResponse{
-			BookingResponse: newBookingResponse(b.Booking, p),
+			BookingResponse: newBookingResponse(b.Booking, partyOf(b.Booking, userID)),
 			Owner:           newPersonSummaryResponse(b.Owner),
 			Walker:          newPersonSummaryResponse(b.Walker),
 			Dog: DogSummaryResponse{

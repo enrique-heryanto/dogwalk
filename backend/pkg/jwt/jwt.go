@@ -10,15 +10,16 @@ import (
 
 var ErrInvalidToken = errors.New("invalid token")
 
+// Claims carries only the standard claims: the user id is "sub". There's no
+// role claim - any account can be both pet owner and walker. Tokens issued
+// before that change still carry a "role" claim, which is simply ignored.
 type Claims struct {
-	Role string `json:"role"`
 	jwtlib.RegisteredClaims
 }
 
-func Sign(secret string, ttl time.Duration, userID int64, role string) (string, error) {
+func Sign(secret string, ttl time.Duration, userID int64) (string, error) {
 	now := time.Now()
 	claims := Claims{
-		Role: role,
 		RegisteredClaims: jwtlib.RegisteredClaims{
 			Subject:   strconv.FormatInt(userID, 10),
 			IssuedAt:  jwtlib.NewNumericDate(now),

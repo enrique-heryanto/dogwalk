@@ -46,7 +46,7 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 
 	middleware.SetAuthCookie(c, token, h.jwtTTL)
-	httpx.OK(c, AuthResponse{ID: u.ID, Email: u.Email, Role: u.Role})
+	httpx.OK(c, AuthResponse{ID: u.ID, Email: u.Email})
 }
 
 func (h *Handler) Register(c *gin.Context) {
@@ -68,5 +68,5 @@ func (h *Handler) Register(c *gin.Context) {
 	}
 
 	middleware.SetAuthCookie(c, token, h.jwtTTL)
-	httpx.Created(c, AuthResponse{ID: u.ID, Email: u.Email, Role: u.Role})
+	httpx.Created(c, AuthResponse{ID: u.ID, Email: u.Email})
 }

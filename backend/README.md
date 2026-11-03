@@ -10,7 +10,7 @@ cmd/worker       scheduler process (deadline/expiry jobs)
 internal/config  env -> typed Config
 internal/app     composition root: wires repos -> services -> handlers, routes, WS handlers, jobs
 internal/server  gin.Engine, /api/v1, /ws, /healthz
-internal/middleware  JWT auth, role guard, CORS, request-id, recovery, logger
+internal/middleware  JWT auth, CORS, request-id, recovery, logger
 internal/realtime    WebSocket hub + message envelope
 internal/worker      scheduler + job registry
 internal/platform    postgres (pgx pool, tx helper), storage (image files)
@@ -70,9 +70,9 @@ business logic and imports no domain package — it just provides the group that
 ### `internal/middleware`
 
 Gin middleware shared across every route: `Auth` (reads the JWT from the
-`access_token` HttpOnly cookie via `pkg/jwt` and stores user ID + role on the Gin
+`access_token` HttpOnly cookie via `pkg/jwt` and stores the user ID on the Gin
 context; `SetAuthCookie`/`ClearAuthCookie` set/expire that cookie),
-`MaxBodySize(limit)`, `RequireRole(pet-owner|walker)`, `CORS`, `RequestID`, `Recovery`
+`MaxBodySize(limit)`, `CORS`, `RequestID`, `Recovery`
 (turns a panic into a 500 through `pkg/apperr`), and `Logger`. It never touches a
 service or a repository — it only reads/writes the request context.
 

@@ -12,8 +12,6 @@ import (
 	"dogwalk/pkg/jwt"
 )
 
-const roleOwner = "pet-owner"
-
 type Repository interface {
 	GetByEmail(ctx context.Context, email string) (User, error)
 	Create(ctx context.Context, u NewUser) (User, error)
@@ -74,7 +72,7 @@ func (s *Service) Login(ctx context.Context, params LoginParams) (string, User, 
 		return "", User{}, errInvalidCredentials()
 	}
 
-	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID, u.Role)
+	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID)
 	if err != nil {
 		return "", User{}, apperr.Internal("token_sign_failed", "could not log in", err)
 	}
@@ -91,7 +89,6 @@ func (s *Service) Register(ctx context.Context, params RegisterParams) (string, 
 	}
 
 	u, err := s.repo.Create(ctx, NewUser{
-		Role:         roleOwner,
 		Email:        email,
 		PasswordHash: string(passwordHash),
 		Name:         params.Name,
@@ -104,7 +101,7 @@ func (s *Service) Register(ctx context.Context, params RegisterParams) (string, 
 		return "", User{}, apperr.Internal("register_failed", "could not create account", err)
 	}
 
-	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID, u.Role)
+	token, err := jwt.Sign(s.jwtSecret, s.jwtTTL, u.ID)
 	if err != nil {
 		return "", User{}, apperr.Internal("token_sign_failed", "could not create account", err)
 	}

@@ -14,13 +14,11 @@ export type ApiErrorBody = {
   details?: FieldError[]
 }
 
-export type Role = 'pet-owner' | 'walker'
-
-// POST /auth/register, POST /auth/login
+// POST /auth/register, POST /auth/login. There are no account roles: a user
+// is a walker if they have a walker profile (GET /me/walker-profile).
 export type AuthUser = {
   id: number
   email: string
-  role: Role
 }
 
 // GET/PUT /me. address/latitude/longitude are all set or all null.

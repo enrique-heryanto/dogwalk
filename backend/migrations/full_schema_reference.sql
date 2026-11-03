@@ -3,7 +3,7 @@
 -- purely to show the end-state schema this backend's numbered migrations build up to.
 --
 -- Deviations from db.dbml, per project decision:
---   * All enum columns (user_role, booking_status, payment_status)
+--   * All enum columns (booking_status, payment_status)
 --     are plain TEXT. Valid-value checks are enforced in the application, not the DB.
 --   * latitude/longitude are plain NUMERIC for now (PostGIS geometry types may replace
 --     these later).
@@ -27,7 +27,6 @@
 
 CREATE TABLE users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    role          TEXT NOT NULL,        -- 'pet-owner' | 'walker' (checked in app)
     email         TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     name          TEXT NOT NULL,

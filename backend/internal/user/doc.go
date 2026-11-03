@@ -1,11 +1,11 @@
 // Package user owns owner and walker profiles (ST13, ST14).
 //
 // Tables: users (name, phone, avatar_path, address, latitude, longitude) and
-// walker_profiles. Both roles share the users row. walker_profiles is an optional
-// one-to-one row holding the walker's matchmaking fields; its service area is
+// walker_profiles. There are no account roles: every user can book as a pet
+// owner, and having a walker_profiles row (optional, one-to-one) is what makes
+// them a walker. It holds the walker's matchmaking fields; its service area is
 // a radius around the users row's latitude/longitude, so a profile can only
-// be created once the user has a location. Creating one doesn't change the
-// user's role. PUT /me edits name, phone and the location (address,
+// be created once the user has a location. PUT /me edits name, phone and the location (address,
 // latitude, longitude - set together or cleared together; it can't be
 // cleared while a walker profile exists).
 //

@@ -45,7 +45,11 @@ func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
 	return postgres.Ext(ctx, r.db)
 }
 
-// LockWalker row-locks the walker until the surrounding transaction ends, so
+// LockWalker finds the walker being booked: any user with a walker profile
+// (there are no roles), so without one it's ErrWalkerNotFound. Whether the
+// profile is accepting bookings is returned for the caller to check.
+//
+// It row-locks the walker until the surrounding transaction ends, so
 // concurrent bookings of the same walker run their availability check one
 // at a time. FOR NO KEY UPDATE rather than FOR UPDATE: it still conflicts
 // with itself, but not with the key-share lock that inserting a row
@@ -57,7 +61,7 @@ func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker
 		SELECT u.id, u.latitude, u.longitude, wp.accepting_bookings
 		FROM users AS u
 		JOIN walker_profiles AS wp ON wp.user_id = u.id
-		WHERE u.id = $1 AND u.role = 'walker'
+		WHERE u.id = $1
 		FOR NO KEY UPDATE
 	`
 
@@ -177,8 +181,11 @@ func partyFilter(p Party, n string) string {
 	return "owner_id = $" + n
 }
 
-func (r *sqlxRepository) Get(ctx context.Context, p Party, userID, id int64) (Booking, error) {
-	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 AND ` + partyFilter(p, "2")
+// Get returns a booking the caller can see from either side (the same
+// visibility as List).
+func (r *sqlxRepository) Get(ctx context.Context, userID, id int64) (Booking, error) {
+	query := `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 AND ((` +
+		partyFilter(PartyOwner, "2") + `) OR (` + partyFilter(PartyWalker, "2") + `))`
 	return r.getOne(ctx, query, id, userID)
 }
 

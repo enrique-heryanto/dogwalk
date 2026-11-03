@@ -12,30 +12,31 @@
 -- countdowns and "tomorrow" stay meaningful whenever you seed. Walk times sit
 -- on the :00/:30 grid like real bookings. Reseed to reset the clock.
 --
--- Accounts (all @dogwalk.test). role is the users.role value; "walker
--- profile" is the walker_profiles row (any account can have one).
+-- Accounts (all @dogwalk.test). There are no account roles: anyone can book
+-- for their own dogs, and anyone with a walker profile is a walker.
 --
---   ana     pet-owner + walker profile   The dual-role demo account: walks of every status as
---                                        owner, plus incoming requests as walker. NB: with role
---                                        pet-owner she can't accept/reject yet (403
---                                        forbidden_role); those routes still check users.role.
---   budi    walker                       Busy walker: accepting, 10 km radius, handles reactive
---                                        dogs and escape artists, several reviews (avg 4.3).
---   citra   walker                       Walker profile paused (accepting_bookings = false),
---                                        no temperaments handled, one 1-star review. Still has
---                                        a pending request sent before she paused.
---   dewi    pet-owner                    Brand-new account: no location, no dogs, no bookings,
---                                        no walker profile. The empty-dashboard case.
---   eko     pet-owner                    Owes a review on a completed walk. POST /bookings
---                                        gives 409 pending_review until he submits it.
---   fajar   walker                       Owes a review as walker, so accepting his pending
---                                        request gives 409 pending_review.
---   gita    pet-owner                    Very long name and dog name (layout edge case), a
---                                        senior dog with long special-needs notes.
---   hadi    walker                       In Bandung, far out of every Jakarta owner's 10 km
---                                        booking range (409 walker_out_of_range). No reviews.
---   indah   pet-owner                    Her deleted dog still shows in walk history; owns a
---                                        puppy with requests out to several walkers.
+--           dogs  walker profile
+--   ana     2     yes, accepting   The dual-role demo account: walks of every status as owner,
+--                                  plus incoming requests (and one accepted walk) as walker.
+--   budi    -     yes, accepting   Busy walker: 10 km radius, handles reactive dogs and escape
+--                                  artists, several reviews (avg 4.3).
+--   citra   -     yes, PAUSED      accepting_bookings = false: booking her gives 409
+--                                  walker_not_accepting_bookings, but she can still accept the
+--                                  pending request sent before she paused. No temperaments
+--                                  handled, one 1-star review.
+--   dewi    -     no               Brand-new account: no location, dogs, bookings or walker
+--                                  profile. The empty-dashboard case; booking her as a walker
+--                                  gives 404 walker_not_found.
+--   eko     1     no               Owes a review on a completed walk. POST /bookings gives 409
+--                                  pending_review until he submits it.
+--   fajar   -     yes, accepting   Owes a review as walker, so accepting his pending request
+--                                  gives 409 pending_review.
+--   gita    1     no               Very long name and dog name (layout edge case), a senior dog
+--                                  with long special-needs notes.
+--   hadi    -     yes, accepting   In Bandung, far out of every Jakarta owner's 10 km booking
+--                                  range (409 walker_out_of_range). No reviews.
+--   indah   1(+1) no               Her deleted dog still shows in walk history; owns a puppy
+--                                  with requests out to several walkers.
 --
 -- Booking codes (8 letters, searchable in the UI/DB):
 --   ana as owner   LIVEWALK in_progress · BOOKEDAA confirmed · AWAITWLK pending (to paused
@@ -204,33 +205,33 @@ END $$;
 -- ---------------------------------------------------------------- users
 -- bcrypt of "password123" (cost 10).
 
-INSERT INTO users (role, email, password_hash, name, phone, address, latitude, longitude, created_at, updated_at) VALUES
-    ('pet-owner', 'ana@dogwalk.test',   '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+INSERT INTO users (email, password_hash, name, phone, address, latitude, longitude, created_at, updated_at) VALUES
+    ('ana@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Ana Wijaya', '+6281211110001', 'Jl. Jend. Sudirman Kav. 52, Senayan, Jakarta Selatan', -6.2250, 106.8090,
      now() - interval '60 days', now() - interval '60 days'),
-    ('walker',    'budi@dogwalk.test',  '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('budi@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Budi Santoso', '+6281211110002', 'Jl. Teuku Umar 8, Menteng, Jakarta Pusat', -6.1985, 106.8320,
      now() - interval '90 days', now() - interval '90 days'),
-    ('walker',    'citra@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('citra@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Citra Lestari', '+6281211110003', 'Jl. Kemang Raya 15, Jakarta Selatan', -6.2607, 106.8137,
      now() - interval '45 days', now() - interval '45 days'),
-    ('pet-owner', 'dewi@dogwalk.test',  '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('dewi@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Dewi', '+6281211110004', NULL, NULL, NULL,
      now() - interval '10 minutes', now() - interval '10 minutes'),
-    ('pet-owner', 'eko@dogwalk.test',   '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('eko@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Eko Prasetyo', '+6281211110005', 'Jl. H.R. Rasuna Said, Kuningan, Jakarta Selatan', -6.2297, 106.8295,
      now() - interval '30 days', now() - interval '30 days'),
-    ('walker',    'fajar@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('fajar@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Fajar Nugroho', '+6281211110006', 'Jl. Tebet Raya 40, Jakarta Selatan', -6.2260, 106.8550,
      now() - interval '40 days', now() - interval '40 days'),
-    ('pet-owner', 'gita@dogwalk.test',  '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('gita@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Gita Anindya Kusumawardhani Prameswari', '+6281211110007',
      'Jl. Senopati No. 77, Kebayoran Baru, Jakarta Selatan, DKI Jakarta 12190', -6.2335, 106.8090,
      now() - interval '50 days', now() - interval '50 days'),
-    ('walker',    'hadi@dogwalk.test',  '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('hadi@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Hadi Gunawan', '+6281211110008', 'Jl. Braga 10, Bandung', -6.9175, 107.6191,
      now() - interval '20 days', now() - interval '20 days'),
-    ('pet-owner', 'indah@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
+    ('indah@dogwalk.test', '$2a$10$NxurPnmwScxCwW.ALslOce60OBMrBvrwEUbk/cSl1oopSCZcolqkm',
      'Indah Permata', '+6281211110009', 'Jl. Setiabudi Tengah 3, Setiabudi, Jakarta Selatan', -6.2150, 106.8300,
      now() - interval '70 days', now() - interval '70 days');
 

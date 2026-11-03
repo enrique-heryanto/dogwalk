@@ -63,7 +63,7 @@ type Repository interface {
 	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	Create(ctx context.Context, n NewBooking) (Booking, error)
-	Get(ctx context.Context, p Party, userID, id int64) (Booking, error)
+	Get(ctx context.Context, userID, id int64) (Booking, error)
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
@@ -170,8 +170,8 @@ func NewService(d Deps) *Service {
 // without it, two bookings arriving together could both find the slot free
 // before either inserted.
 func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, error) {
-	// Roles keep this from happening today (only pet-owners book, only
-	// walkers are bookable), but a user may soon be both.
+	// Any account can be both owner and walker, so a user with a walker
+	// profile could otherwise book themselves.
 	if p.WalkerID == p.OwnerID {
 		return Booking{}, "", errSelfBooking()
 	}
@@ -496,8 +496,8 @@ func (s *Service) Cancel(ctx context.Context, ownerID, bookingID int64) (Booking
 	return cancelled, nil
 }
 
-func (s *Service) Get(ctx context.Context, p Party, userID, bookingID int64) (Booking, error) {
-	b, err := s.repo.Get(ctx, p, userID, bookingID)
+func (s *Service) Get(ctx context.Context, userID, bookingID int64) (Booking, error) {
+	b, err := s.repo.Get(ctx, userID, bookingID)
 	if err != nil {
 		if errors.Is(err, ErrBookingNotFound) {
 			return Booking{}, errBookingNotFound()

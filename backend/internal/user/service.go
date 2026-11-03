@@ -172,8 +172,8 @@ func (s *Service) deleteAvatarFile(ctx context.Context, relPath *string) {
 	}
 }
 
-// CreateWalkerProfile gives the user a walker profile. It doesn't change the
-// user's role.
+// CreateWalkerProfile gives the user a walker profile, which is what makes
+// them a walker: bookable while accepting_bookings is on.
 func (s *Service) CreateWalkerProfile(ctx context.Context, params CreateWalkerProfileParams) (WalkerProfile, error) {
 	w, err := s.repo.CreateWalkerProfile(ctx, NewWalkerProfile{
 		UserID:           params.UserID,

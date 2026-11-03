@@ -16,7 +16,7 @@ type BookingService interface {
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
-	Get(ctx context.Context, p Party, userID, bookingID int64) (Booking, error)
+	Get(ctx context.Context, userID, bookingID int64) (Booking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
 }
 
@@ -28,20 +28,19 @@ func NewHandler(service BookingService) *Handler {
 	return &Handler{service: service}
 }
 
-// RegisterRoutes expects an authenticated group. Reads are open to both
-// roles and scoped to the caller's side of the booking; each transition is
-// limited to the role that performs it.
+// RegisterRoutes expects an authenticated group. There are no roles: any
+// account can book (as owner) and, with a walker profile, be booked (as
+// walker). Who may act on a booking is decided by which side of it they're
+// on - pay/cancel by its owner, accept/reject by its walker - and anyone else
+// gets booking_not_found.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	owner := middleware.RequireRole(middleware.RolePetOwner)
-	walker := middleware.RequireRole(middleware.RoleWalker)
-
-	rg.POST("/bookings", owner, h.Create)
+	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
 	rg.GET("/bookings/:id", h.Get)
-	rg.POST("/bookings/:id/pay", owner, h.Pay)
-	rg.POST("/bookings/:id/cancel", owner, h.Cancel)
-	rg.POST("/bookings/:id/accept", walker, h.Accept)
-	rg.POST("/bookings/:id/reject", walker, h.Reject)
+	rg.POST("/bookings/:id/pay", h.Pay)
+	rg.POST("/bookings/:id/cancel", h.Cancel)
+	rg.POST("/bookings/:id/accept", h.Accept)
+	rg.POST("/bookings/:id/reject", h.Reject)
 }
 
 func (h *Handler) Create(c *gin.Context) {
@@ -105,14 +104,13 @@ func (h *Handler) Get(c *gin.Context) {
 		return
 	}
 
-	party := callerParty(c)
-	b, err := h.service.Get(c.Request.Context(), party, userID, bookingID)
+	b, err := h.service.Get(c.Request.Context(), userID, bookingID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 
-	httpx.OK(c, newBookingResponse(b, party))
+	httpx.OK(c, newBookingResponse(b, partyOf(b, userID)))
 }
 
 func (h *Handler) Pay(c *gin.Context) {
@@ -146,7 +144,8 @@ func (h *Handler) Reject(c *gin.Context) {
 }
 
 // transition runs a body-less state change on the caller's booking. party is
-// fixed per route by its RequireRole guard.
+// fixed per route: the service only finds the booking when the caller is on
+// that side of it, so the response is always shown from their side.
 func (h *Handler) transition(c *gin.Context, party Party, fn func(ctx context.Context, userID, bookingID int64) (Booking, error)) {
 	userID, bookingID, ok := callerAndBookingID(c)
 	if !ok {
@@ -160,16 +159,6 @@ func (h *Handler) transition(c *gin.Context, party Party, fn func(ctx context.Co
 	}
 
 	httpx.OK(c, newBookingResponse(b, party))
-}
-
-// callerParty maps the caller's role to their side of a booking. Anything
-// that isn't a walker is treated as an owner, which only ever narrows what
-// they can see to bookings they made.
-func callerParty(c *gin.Context) Party {
-	if role, _ := middleware.Role(c); role == middleware.RoleWalker {
-		return PartyWalker
-	}
-	return PartyOwner
 }
 
 // callerAndBookingID reads the authenticated user's id and the :id path
