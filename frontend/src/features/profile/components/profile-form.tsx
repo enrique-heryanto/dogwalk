@@ -126,7 +126,9 @@ export function ProfileForm({ profile, locationId }: ProfileFormProps) {
         {formState.errors.root?.server?.message && (
           <FormAlert message={formState.errors.root.server.message} />
         )}
-        <Button type="submit" loading={formState.isSubmitting}>
+        {/* Pristine (matches the saved profile): nothing to save. Editing a field
+            back to its saved value makes it pristine again. */}
+        <Button type="submit" loading={formState.isSubmitting} disabled={!formState.isDirty}>
           Save changes
         </Button>
         <p

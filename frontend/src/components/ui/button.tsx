@@ -2,8 +2,12 @@ import { LoaderCircle } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { Link, type LinkProps } from 'react-router'
 
+// Disabled for a reason other than loading (e.g. a pristine form): dimmed and
+// flat, so it doesn't look pressable. While loading (aria-busy) it keeps its
+// full look. Variant classes sort after plain ones, so this beats a variant's
+// shadow.
 const base =
-  'flex h-button items-center justify-center gap-2 rounded-pill text-button font-bold motion-safe:transition-colors disabled:cursor-not-allowed'
+  'flex h-button items-center justify-center gap-2 rounded-pill text-button font-bold motion-safe:transition-colors disabled:cursor-not-allowed disabled:not-aria-busy:opacity-50 disabled:not-aria-busy:shadow-none'
 
 const variants = {
   primary: 'bg-primary text-text-on-dark shadow-button active:bg-primary-pressed',
