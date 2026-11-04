@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   get,
   useWatch,
@@ -46,6 +46,13 @@ export type CodeFieldErrors<T extends FieldValues> = Partial<
 //   it back. Client re-validation can't clear them, which is why they're kept
 //   here rather than in react-hook-form's own errors.
 //
+// A server error only lands on a field the form actually shows an error for,
+// i.e. one it calls errorFor() with (an error on accepted_sizes.1 lands on
+// accepted_sizes if that's what the form shows). One the form has nowhere to
+// show (a field it sends but doesn't render, or renders without an error
+// slot) makes handleServerError return false, so the caller adds the
+// form-level error instead of the error silently disappearing.
+//
 // Use with useForm({ mode: 'onTouched' }) so client errors exist from the
 // first blur.
 export function useFieldErrors<T extends FieldValues, C, O>(form: UseFormReturn<T, C, O>) {
@@ -57,39 +64,74 @@ export function useFieldErrors<T extends FieldValues, C, O>(form: UseFormReturn<
   const watched = useMemo(() => Object.keys(serverErrors) as FieldPath<T>[], [serverErrors])
   useWatch({ control: form.control, name: watched })
   const { errors, touchedFields, isSubmitted } = form.formState
+  // Every field name errorFor has been asked about: the fields this form has
+  // a place to show an error on.
+  const shown = useRef(new Set<string>())
 
   function errorFor(name: FieldPath<T>): string | undefined {
+    shown.current.add(name)
     const server = serverErrors[name]
     if (server && Object.is(form.getValues(name), server.value)) return server.message
     if (!get(touchedFields, name) && !isSubmitted) return undefined
     return (get(errors, name) as FieldError | undefined)?.message
   }
 
+  // The field that shows an error reported for `path`: the path itself, or
+  // its closest ancestor the form shows errors on (accepted_sizes.1 →
+  // accepted_sizes). undefined when the form shows none of them.
+  function shownFieldFor(path: string): string | undefined {
+    const parts = path.split('.')
+    for (let i = parts.length; i > 0; i--) {
+      const candidate = parts.slice(0, i).join('.')
+      if (shown.current.has(candidate)) return candidate
+    }
+    return undefined
+  }
+
   // Records the field errors from a failed submit's response: a 422's
   // per-field details, plus any domain codes the form maps to a field. Each
   // server response replaces the previous one's field errors; a network
-  // failure (no response) keeps them. Returns false when the response had no
-  // field errors, so the caller shows a form-level error instead.
+  // failure (no response) keeps them.
+  //
+  // Returns true only when every error in the response is shown on a field.
+  // false means the caller must show a form-level error: the response had no
+  // field errors, or some named a field the form doesn't show (those still
+  // shown on fields stay up alongside it).
   function handleServerError(error: unknown, codeFields: CodeFieldErrors<T> = {}): boolean {
     if (!(error instanceof ApiError) || error.code === 'network_error') return false
 
     const next: Record<string, ServerFieldError> = {}
-    const record = (field: string, message: string) => {
-      next[field] = { message, value: form.getValues(field as FieldPath<T>) }
+    const unshown: string[] = []
+    const record = (path: string, message: string) => {
+      const field = shownFieldFor(path)
+      if (field === undefined) {
+        unshown.push(path)
+        return
+      }
+      // Several errors under one shown field (two bad list items): the first
+      // one wins.
+      next[field] ??= { message, value: form.getValues(field as FieldPath<T>) }
     }
     for (const detail of error.details ?? []) {
       // API field names are the forms' field names; only list indexes differ
       // (accepted_sizes[1] → accepted_sizes.1).
-      const field = detail.field.replace(/\[(\d+)\]/g, '.$1')
-      record(field, fieldMessages[detail.code]?.(detail.param) ?? 'Invalid value')
+      const path = detail.field.replace(/\[(\d+)\]/g, '.$1')
+      record(path, fieldMessages[detail.code]?.(detail.param) ?? 'Invalid value')
     }
     const mapped = codeFields[error.code]
     if (mapped) record(mapped.field, mapped.message)
 
+    if (unshown.length > 0) {
+      // A form/server mismatch the user can't fix: say so to the developer.
+      console.warn(
+        `${error.code}: the form shows no error for ${unshown.join(', ')}; showing a form-level error instead`,
+      )
+    }
+
     setServerErrors(next)
     const first = Object.keys(next)[0]
     if (first) form.setFocus(first as FieldPath<T>)
-    return first !== undefined
+    return first !== undefined && unshown.length === 0
   }
 
   return { errorFor, handleServerError }
