@@ -1,6 +1,7 @@
 import useSWR, { useSWRConfig } from 'swr'
 import useSWRMutation from 'swr/mutation'
 import { ApiError, api } from '@/lib/api-client'
+import { avatarFormData } from '@/lib/image'
 import type { Dog } from '@/types/api'
 
 // The caller's active dogs.
@@ -37,18 +38,41 @@ export function useCreateDog() {
   )
 }
 
-// Writes the saved dog into its own cache key, and swaps it into the cached
-// /dogs list (then revalidates the list) so the list and dashboard update too.
-export function useUpdateDog(id: number | null) {
+const dogKey = (id: number | null) => (id === null ? null : `/dogs/${id}`)
+
+// For writes that return one changed dog: swaps it into the cached /dogs list
+// (then revalidates the list), so the list and the dashboard tile update too.
+// The write itself populates the dog's own key.
+function useSwapIntoDogList() {
   const { mutate } = useSWRConfig()
+  return (dog: Dog) =>
+    void mutate<Dog[]>('/dogs', (list) => list?.map((d) => (d.id === dog.id ? dog : d)))
+}
+
+export function useUpdateDog(id: number | null) {
+  const swapIntoList = useSwapIntoDogList()
   return useSWRMutation<Dog, unknown, string | null, DogBody>(
-    id === null ? null : `/dogs/${id}`,
+    dogKey(id),
     (path, { arg }) => api.put<Dog>(path, arg),
-    {
-      populateCache: true,
-      revalidate: false,
-      onSuccess: (dog) =>
-        void mutate<Dog[]>('/dogs', (list) => list?.map((d) => (d.id === dog.id ? dog : d))),
-    },
+    { populateCache: true, revalidate: false, onSuccess: swapIntoList },
+  )
+}
+
+// Uploads or replaces the dog's photo.
+export function useUploadDogAvatar(id: number | null) {
+  const swapIntoList = useSwapIntoDogList()
+  return useSWRMutation<Dog, unknown, string | null, File>(
+    dogKey(id),
+    (path, { arg }) => api.post<Dog>(`${path}/avatar`, avatarFormData(arg)),
+    { populateCache: true, revalidate: false, onSuccess: swapIntoList },
+  )
+}
+
+export function useRemoveDogAvatar(id: number | null) {
+  const swapIntoList = useSwapIntoDogList()
+  return useSWRMutation<Dog, unknown, string | null>(
+    dogKey(id),
+    (path) => api.delete<Dog>(`${path}/avatar`),
+    { populateCache: true, revalidate: false, onSuccess: swapIntoList },
   )
 }

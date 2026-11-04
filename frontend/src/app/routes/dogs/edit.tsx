@@ -1,9 +1,16 @@
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { ImageUpload } from '@/components/image-upload'
 import { QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
-import { isDogNotFound, useDog, useUpdateDog } from '@/features/dogs/api'
+import {
+  isDogNotFound,
+  useDog,
+  useRemoveDogAvatar,
+  useUpdateDog,
+  useUploadDogAvatar,
+} from '@/features/dogs/api'
 import { DogForm } from '@/features/dogs/components/dog-form'
 import { DogNotFound } from '@/features/dogs/components/dog-not-found'
 import { isUnauthenticated } from '@/lib/api-client'
@@ -14,6 +21,8 @@ export default function EditDogRoute() {
   const id = parseId(useParams().id)
   const dog = useDog(id)
   const { trigger } = useUpdateDog(id)
+  const uploadAvatar = useUploadDogAvatar(id)
+  const removeAvatar = useRemoveDogAvatar(id)
   const navigate = useNavigate()
   const fromDetail = (useLocation().state as EditDogState | null)?.fromDetail === true
 
@@ -46,16 +55,33 @@ export default function EditDogRoute() {
       ) : (
         <QueryState query={dog} what="this dog" placeholder={<Skeleton className="h-[40rem]" />}>
           {(data) => (
-            <div className="rounded-3xl bg-surface p-5 shadow-card">
-              {/* key: a different dog starts a fresh form. */}
-              <DogForm
-                key={data.id}
-                dog={data}
-                submit={(body) => trigger(body)}
-                submitLabel="Save changes"
-                onSaved={onSaved}
-              />
-            </div>
+            <>
+              {/* Its own request: saved as soon as a photo is picked, apart from
+                  the form's Save changes. */}
+              <section className="rounded-3xl bg-surface p-5 shadow-card">
+                <ImageUpload
+                  name={data.name}
+                  avatarUrl={data.avatar_url}
+                  onUpload={(file) => uploadAvatar.trigger(file)}
+                  onRemove={() => removeAvatar.trigger()}
+                >
+                  <p className="font-bold">Photo</p>
+                  <p className="text-helper text-text-muted">Saved as soon as you pick it.</p>
+                </ImageUpload>
+              </section>
+              <div className="rounded-3xl bg-surface p-5 shadow-card">
+                {/* key: a different dog starts a fresh form. A photo upload
+                    updates `data` too, but the same key keeps the form (and
+                    any unsaved edits) as is. */}
+                <DogForm
+                  key={data.id}
+                  dog={data}
+                  submit={(body) => trigger(body)}
+                  submitLabel="Save changes"
+                  onSaved={onSaved}
+                />
+              </div>
+            </>
           )}
         </QueryState>
       )}
