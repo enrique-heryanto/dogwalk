@@ -9,6 +9,7 @@ import {
   useUpdateWalkerProfile,
   useWalkerProfile,
 } from '@/features/walker-profile/api'
+import { AcceptingToggle } from '@/features/walker-profile/components/accepting-toggle'
 import { LocationRequiredCard } from '@/features/walker-profile/components/location-required-card'
 import { WalkerProfileForm } from '@/features/walker-profile/components/walker-profile-form'
 import { isUnauthenticated } from '@/lib/api-client'
@@ -46,14 +47,19 @@ export default function WalkerSetupRoute() {
       <QueryState query={walkerProfile} what="your walker profile" placeholder={formPlaceholder}>
         {(profile) =>
           profile ? (
-            <div className="rounded-3xl bg-surface p-5 shadow-card">
-              <WalkerProfileForm
-                profile={profile}
-                submit={(body) => update.trigger(body)}
-                submitLabel="Save changes"
-                onSaved={onSaved}
-              />
-            </div>
+            <>
+              {/* Saves on its own as soon as it's flipped, apart from the
+                  form's Save changes. */}
+              <AcceptingToggle profile={profile} />
+              <div className="rounded-3xl bg-surface p-5 shadow-card">
+                <WalkerProfileForm
+                  profile={profile}
+                  submit={(body) => update.trigger(body)}
+                  submitLabel="Save changes"
+                  onSaved={onSaved}
+                />
+              </div>
+            </>
           ) : (
             <>
               <p className="text-text-muted">

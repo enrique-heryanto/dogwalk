@@ -1,4 +1,4 @@
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import useSWRMutation from 'swr/mutation'
 import { ApiError, api } from '@/lib/api-client'
 import type { WalkerProfile } from '@/types/api'
@@ -16,8 +16,13 @@ export function useWalkerProfile() {
   )
 }
 
-// POST and PUT /me/walker-profile take every field (update is a full replace).
-export type WalkerProfileBody = Omit<WalkerProfile, 'user_id' | 'created_at' | 'updated_at'>
+// POST and PUT /me/walker-profile take every matchmaking field (update is a
+// full replace of them). accepting_bookings isn't one: a new profile starts
+// accepting, and only useSetAcceptingBookings changes it.
+export type WalkerProfileBody = Omit<
+  WalkerProfile,
+  'user_id' | 'accepting_bookings' | 'created_at' | 'updated_at'
+>
 
 // Both write the returned profile straight into the cache, so the setup page
 // and the dashboard tile update without a refetch.
@@ -35,4 +40,28 @@ export function useUpdateWalkerProfile() {
     (path, { arg }) => api.put<WalkerProfile>(path, arg),
     { populateCache: true, revalidate: false },
   )
+}
+
+type AcceptingBookings = Pick<WalkerProfile, 'accepting_bookings' | 'updated_at'>
+
+// The walker's on/off switch, saved on its own. It answers with only the
+// switch and updated_at, merged into the cached profile. Optimistic: the
+// switch (and the dashboard tile) flip at once, and flip back if the request
+// fails (the returned promise rejects then).
+export function useSetAcceptingBookings() {
+  const { mutate } = useSWRConfig()
+  return (accepting: boolean) =>
+    mutate<WalkerProfile | null, AcceptingBookings>(
+      walkerProfileKey,
+      api.put<AcceptingBookings>(`${walkerProfileKey}/accepting-bookings`, {
+        accepting_bookings: accepting,
+      }),
+      {
+        optimisticData: (current) =>
+          current ? { ...current, accepting_bookings: accepting } : null,
+        populateCache: (result, current) => (current ? { ...current, ...result } : null),
+        rollbackOnError: true,
+        revalidate: false,
+      },
+    )
 }

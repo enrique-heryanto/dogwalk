@@ -37,7 +37,6 @@ export const walkerProfileSchema = z.object({
   handled_temperaments: list(traitValues(temperaments), ''),
   handles_reactive_dogs: z.boolean(),
   handles_escape_artists: z.boolean(),
-  accepting_bookings: z.boolean(),
 })
 
 export type WalkerProfileFormValues = z.input<typeof walkerProfileSchema>
@@ -54,7 +53,6 @@ export const emptyWalkerProfileForm: WalkerProfileFormValues = {
   handled_temperaments: [],
   handles_reactive_dogs: false,
   handles_escape_artists: false,
-  accepting_bookings: true,
 }
 
 // A saved profile as the form's starting values (editing).
@@ -67,5 +65,4 @@ export const toWalkerProfileFormValues = (profile: WalkerProfile): WalkerProfile
   handled_temperaments: profile.handled_temperaments,
   handles_reactive_dogs: profile.handles_reactive_dogs,
   handles_escape_artists: profile.handles_escape_artists,
-  accepting_bookings: profile.accepting_bookings,
 })

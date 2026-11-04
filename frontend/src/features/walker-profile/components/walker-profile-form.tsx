@@ -204,14 +204,6 @@ export function WalkerProfileForm({ profile, submit, submitLabel, onSaved }: Wal
         />
       </FormSection>
 
-      <FormSection title="Availability">
-        <SwitchField
-          label="Accepting bookings"
-          description="Turn off to pause new requests. Bookings you already have are kept."
-          {...register('accepting_bookings')}
-        />
-      </FormSection>
-
       <div className="flex flex-col gap-4">
         {formState.errors.root?.server?.message && (
           <FormAlert message={formState.errors.root.server.message} />
