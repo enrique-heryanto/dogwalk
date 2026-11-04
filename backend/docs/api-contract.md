@@ -423,7 +423,12 @@ re-check them (the walker can still reject the booking).
 
 ### Walker profile request body (create and update)
 
-Update is a **full replace**: send every field both times.
+Update is a **full replace** of these fields: send every one both times.
+`accepting_bookings` isn't part of the body (if sent, it's ignored): a new
+profile starts with `accepting_bookings: true`, `PUT /me/walker-profile`
+leaves it as it is, and only
+[`PUT /me/walker-profile/accepting-bookings`](#put-mewalker-profileaccepting-bookings)
+changes it.
 
 | Field | Type | Rules |
 |---|---|---|
@@ -435,7 +440,6 @@ Update is a **full replace**: send every field both times.
 | `accepted_age_groups` | string[] | required, ≥ 1 item, no duplicates, each one of `young`, `adult`, `senior` |
 | `handles_reactive_dogs` | boolean | required (present, not `null`); `false` is valid |
 | `handles_escape_artists` | boolean | required (present, not `null`); `false` is valid |
-| `accepting_bookings` | boolean | required (present, not `null`); `false` is valid. To flip only this, use `PUT /me/walker-profile/accepting-bookings` |
 
 ```json
 {
@@ -446,8 +450,7 @@ Update is a **full replace**: send every field both times.
   "handled_temperaments": ["independent", "stubborn"],
   "accepted_age_groups": ["young", "adult"],
   "handles_reactive_dogs": false,
-  "handles_escape_artists": true,
-  "accepting_bookings": true
+  "handles_escape_artists": true
 }
 ```
 
@@ -463,7 +466,7 @@ against the item's index, e.g.:
 
 ### POST `/me/walker-profile`
 
-Creates the caller's walker profile.
+Creates the caller's walker profile, with `accepting_bookings: true`.
 
 **201 Created** → `{ "data": <WalkerProfile> }`
 
@@ -488,7 +491,8 @@ Creates the caller's walker profile.
 
 ### PUT `/me/walker-profile`
 
-Full replace of the caller's walker profile.
+Full replace of the caller's walker profile, except `accepting_bookings`,
+which keeps its current value (the response includes it).
 
 **200 OK** → `{ "data": <WalkerProfile> }`
 

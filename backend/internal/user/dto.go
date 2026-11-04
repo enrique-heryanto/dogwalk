@@ -50,6 +50,9 @@ func newProfileResponse(p Profile) ProfileResponse {
 // handled_temperaments (ranking only) needs at least one value; `required` on
 // a slice only rejects a missing/null list, so `[]` is valid there. The
 // boolean pointers let `required` mean "present", so false is accepted.
+// accepting_bookings isn't part of it: a new profile starts accepting, and
+// only PUT /me/walker-profile/accepting-bookings changes it (an
+// accepting_bookings sent here is an unknown field and ignored).
 type WalkerProfileRequest struct {
 	ServiceRadiusKm       int      `json:"service_radius_km" binding:"required,min=1,max=50"`
 	AcceptedSizes         []string `json:"accepted_sizes" binding:"required,min=1,unique,dive,oneof=toy small medium large giant"`
@@ -59,7 +62,6 @@ type WalkerProfileRequest struct {
 	AcceptedAgeGroups     []string `json:"accepted_age_groups" binding:"required,min=1,unique,dive,oneof=young adult senior"`
 	HandlesReactiveDogs   *bool    `json:"handles_reactive_dogs" binding:"required"`
 	HandlesEscapeArtists  *bool    `json:"handles_escape_artists" binding:"required"`
-	AcceptingBookings     *bool    `json:"accepting_bookings" binding:"required"`
 }
 
 // attributes is only safe to call after binding succeeded, which guarantees
@@ -74,7 +76,6 @@ func (r WalkerProfileRequest) attributes() WalkerAttributes {
 		AcceptedAgeGroups:     r.AcceptedAgeGroups,
 		HandlesReactiveDogs:   *r.HandlesReactiveDogs,
 		HandlesEscapeArtists:  *r.HandlesEscapeArtists,
-		AcceptingBookings:     *r.AcceptingBookings,
 	}
 }
 

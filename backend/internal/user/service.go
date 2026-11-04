@@ -178,6 +178,9 @@ func (s *Service) CreateWalkerProfile(ctx context.Context, params CreateWalkerPr
 	w, err := s.repo.CreateWalkerProfile(ctx, NewWalkerProfile{
 		UserID:           params.UserID,
 		WalkerAttributes: params.WalkerAttributes,
+		// A new walker is bookable straight away. A product default, so it
+		// lives here rather than as a DB DEFAULT.
+		AcceptingBookings: true,
 	})
 	if err != nil {
 		switch {
@@ -192,7 +195,8 @@ func (s *Service) CreateWalkerProfile(ctx context.Context, params CreateWalkerPr
 	return w, nil
 }
 
-// UpdateWalkerProfile is a full replace of the user's walker profile.
+// UpdateWalkerProfile is a full replace of the user's matchmaking fields;
+// accepting_bookings is left as is (SetAcceptingBookings changes it).
 func (s *Service) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error) {
 	w, err := s.repo.UpdateWalkerProfile(ctx, params)
 	if err != nil {

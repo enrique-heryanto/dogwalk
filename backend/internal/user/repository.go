@@ -72,10 +72,10 @@ func (r walkerProfileRow) walkerProfile() WalkerProfile {
 			AcceptedAgeGroups:     r.AcceptedAgeGroups,
 			HandlesReactiveDogs:   r.HandlesReactiveDogs,
 			HandlesEscapeArtists:  r.HandlesEscapeArtists,
-			AcceptingBookings:     r.AcceptingBookings,
 		},
-		CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt,
+		AcceptingBookings: r.AcceptingBookings,
+		CreatedAt:         r.CreatedAt,
+		UpdatedAt:         r.UpdatedAt,
 	}
 }
 
@@ -276,38 +276,41 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 	}
 
 	return WalkerProfile{
-		UserID:           w.UserID,
-		WalkerAttributes: w.WalkerAttributes,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
+		UserID:            w.UserID,
+		WalkerAttributes:  w.WalkerAttributes,
+		AcceptingBookings: w.AcceptingBookings,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}, nil
 }
 
 func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error) {
 	// No location check: a profile only exists for a user with a location, and
 	// that location can't be cleared while the profile exists.
+	// accepting_bookings isn't set here (SetAcceptingBookings owns it), so it's
+	// returned: the caller doesn't know it.
 	const query = `
 		UPDATE walker_profiles
 		SET service_radius_km = $2,
 		    accepted_sizes = $3, accepted_energy_levels = $4, handled_leash_behaviors = $5,
 		    handled_temperaments = $6, accepted_age_groups = $7,
 		    handles_reactive_dogs = $8, handles_escape_artists = $9,
-		    accepting_bookings = $10,
 		    updated_at = now()
 		WHERE user_id = $1
-		RETURNING created_at, updated_at
+		RETURNING accepting_bookings, created_at, updated_at
 	`
 
 	var row struct {
-		CreatedAt time.Time `db:"created_at"`
-		UpdatedAt time.Time `db:"updated_at"`
+		AcceptingBookings bool      `db:"accepting_bookings"`
+		CreatedAt         time.Time `db:"created_at"`
+		UpdatedAt         time.Time `db:"updated_at"`
 	}
 	a := params.WalkerAttributes
 	err := r.db.GetContext(ctx, &row, query,
 		params.UserID, a.ServiceRadiusKm,
 		a.AcceptedSizes, a.AcceptedEnergyLevels, a.HandledLeashBehaviors,
 		a.HandledTemperaments, a.AcceptedAgeGroups,
-		a.HandlesReactiveDogs, a.HandlesEscapeArtists, a.AcceptingBookings,
+		a.HandlesReactiveDogs, a.HandlesEscapeArtists,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -317,10 +320,11 @@ func (r *sqlxRepository) UpdateWalkerProfile(ctx context.Context, params UpdateW
 	}
 
 	return WalkerProfile{
-		UserID:           params.UserID,
-		WalkerAttributes: a,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
+		UserID:            params.UserID,
+		WalkerAttributes:  a,
+		AcceptingBookings: row.AcceptingBookings,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}, nil
 }
 

@@ -16,11 +16,10 @@ type Profile struct {
 	Longitude  *float64 `db:"longitude"`
 }
 
-// WalkerAttributes are the walker-editable fields of a walker profile: the
-// matchmaking fields plus AcceptingBookings, the walker's own switch for
-// whether they can be booked at all. The list values (dog sizes, energy
+// WalkerAttributes are the matchmaking fields of a walker profile, the ones
+// the create and full-replace update set. The list values (dog sizes, energy
 // levels, ...) are validated by the request's oneof tags; the DB stores plain
-// TEXT[].
+// TEXT[]. AcceptingBookings isn't one of them: it has its own route.
 type WalkerAttributes struct {
 	ServiceRadiusKm       int      `db:"service_radius_km"`
 	AcceptedSizes         []string `db:"accepted_sizes"`
@@ -30,18 +29,19 @@ type WalkerAttributes struct {
 	AcceptedAgeGroups     []string `db:"accepted_age_groups"`
 	HandlesReactiveDogs   bool     `db:"handles_reactive_dogs"`
 	HandlesEscapeArtists  bool     `db:"handles_escape_artists"`
-	AcceptingBookings     bool     `db:"accepting_bookings"`
 }
 
 // WalkerProfile is a walker_profiles row, one-to-one with users. It has no
 // location of its own: the service area is ServiceRadiusKm around the user's
-// latitude/longitude. Its list fields can't be scanned into directly; the
-// repository reads rows through walkerProfileRow.
+// latitude/longitude. AcceptingBookings is the walker's own switch for
+// whether they can be booked at all. Its list fields can't be scanned into
+// directly; the repository reads rows through walkerProfileRow.
 type WalkerProfile struct {
 	UserID int64 `db:"user_id"`
 	WalkerAttributes
-	CreatedAt time.Time `db:"created_at"`
-	UpdatedAt time.Time `db:"updated_at"`
+	AcceptingBookings bool      `db:"accepting_bookings"`
+	CreatedAt         time.Time `db:"created_at"`
+	UpdatedAt         time.Time `db:"updated_at"`
 }
 
 // AcceptingBookings is the walker's on/off switch on its own, for the route
@@ -54,4 +54,5 @@ type AcceptingBookings struct {
 type NewWalkerProfile struct {
 	UserID int64
 	WalkerAttributes
+	AcceptingBookings bool
 }
