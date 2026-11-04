@@ -58,6 +58,19 @@ export function useUpdateDog(id: number | null) {
   )
 }
 
+// Soft delete: the dog leaves /dogs (dropped from the cached list, which then
+// revalidates), but past bookings keep referencing it. The dog's own key is
+// left alone: the page doing the delete is still showing it, and a later
+// fetch of it returns dog_not_found.
+export function useDeleteDog(id: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<void, unknown, string | null>(dogKey(id), (path) => api.delete(path), {
+    populateCache: false,
+    revalidate: false,
+    onSuccess: () => void mutate<Dog[]>('/dogs', (list) => list?.filter((d) => d.id !== id)),
+  })
+}
+
 // Uploads or replaces the dog's photo.
 export function useUploadDogAvatar(id: number | null) {
   const swapIntoList = useSwapIntoDogList()

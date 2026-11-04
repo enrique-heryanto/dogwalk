@@ -14,6 +14,11 @@ const variants = {
   // Over the dark hero, the drop-shadow is a translucent near-black instead.
   'primary-on-dark': 'bg-primary text-text-on-dark shadow-button-on-dark active:bg-primary-pressed',
   'secondary-on-dark': 'bg-cream-button text-on-cream-button',
+  // Quiet companion to another button (e.g. Cancel next to a confirm).
+  secondary: 'bg-surface-muted text-on-cream-button',
+  // Destructive actions: soft to offer it, solid to confirm it.
+  'danger-soft': 'bg-error-bg text-error',
+  danger: 'bg-error text-text-on-dark',
 }
 
 type ButtonVariant = keyof typeof variants

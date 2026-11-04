@@ -6,11 +6,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
 import {
   isDogNotFound,
+  useDeleteDog,
   useDog,
   useRemoveDogAvatar,
   useUpdateDog,
   useUploadDogAvatar,
 } from '@/features/dogs/api'
+import { DeleteDogCard } from '@/features/dogs/components/delete-dog-card'
 import { DogForm } from '@/features/dogs/components/dog-form'
 import { DogNotFound } from '@/features/dogs/components/dog-not-found'
 import { isUnauthenticated } from '@/lib/api-client'
@@ -23,6 +25,7 @@ export default function EditDogRoute() {
   const { trigger } = useUpdateDog(id)
   const uploadAvatar = useUploadDogAvatar(id)
   const removeAvatar = useRemoveDogAvatar(id)
+  const deleteDog = useDeleteDog(id)
   const navigate = useNavigate()
   const fromDetail = (useLocation().state as EditDogState | null)?.fromDetail === true
 
@@ -81,6 +84,13 @@ export default function EditDogRoute() {
                   onSaved={onSaved}
                 />
               </div>
+              {/* To the list, replacing this entry: the dog's own pages are
+                  gone now, so Back shouldn't lead to them. */}
+              <DeleteDogCard
+                name={data.name}
+                deleteDog={() => deleteDog.trigger()}
+                onDeleted={() => navigate(paths.dogs, { replace: true })}
+              />
             </>
           )}
         </QueryState>
