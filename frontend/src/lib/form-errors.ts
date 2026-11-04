@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   get,
   useWatch,
@@ -50,12 +50,17 @@ export type CodeFieldErrors<T extends FieldValues> = Partial<
 // first blur.
 export function useFieldErrors<T extends FieldValues, C, O>(form: UseFormReturn<T, C, O>) {
   const [serverErrors, setServerErrors] = useState<Partial<Record<string, ServerFieldError>>>({})
-  const values = useWatch({ control: form.control })
+  // Re-render on edits only to fields holding a server error, since only
+  // their errors depend on the current value. With none (the usual case) this
+  // watches nothing, so typing doesn't re-render the form. Memoized: a new
+  // array every render would make useWatch resubscribe every render.
+  const watched = useMemo(() => Object.keys(serverErrors) as FieldPath<T>[], [serverErrors])
+  useWatch({ control: form.control, name: watched })
   const { errors, touchedFields, isSubmitted } = form.formState
 
   function errorFor(name: FieldPath<T>): string | undefined {
     const server = serverErrors[name]
-    if (server && Object.is(get(values, name), server.value)) return server.message
+    if (server && Object.is(form.getValues(name), server.value)) return server.message
     if (!get(touchedFields, name) && !isSubmitted) return undefined
     return (get(errors, name) as FieldError | undefined)?.message
   }

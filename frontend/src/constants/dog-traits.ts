@@ -1,11 +1,50 @@
-import type { DogSize } from '@/types/api'
+import type { DogSex, DogSize, EnergyLevel, LeashBehavior, Temperament } from '@/types/api'
 
-// Display labels for the dog trait values the API accepts. The dog form and
-// the walker-profile form (accepted sizes) both read from here.
-export const dogSizeLabels: Record<DogSize, string> = {
-  toy: 'Toy',
-  small: 'Small',
-  medium: 'Medium',
-  large: 'Large',
-  giant: 'Giant',
+// The dog trait values the API accepts, in display order, with their labels.
+// The dog form and the walker-profile form (accepted sizes) both read from
+// here. Icons are picked by the components that show them.
+
+export type TraitOption<T extends string> = {
+  value: T
+  label: string
+  description?: string
 }
+
+export const dogSexes: readonly TraitOption<DogSex>[] = [
+  { value: 'male', label: 'Male' },
+  { value: 'female', label: 'Female' },
+]
+
+// Smallest first: the form shows sizes as a scale.
+export const dogSizes: readonly TraitOption<DogSize>[] = [
+  { value: 'toy', label: 'Toy', description: 'Under 5 kg' },
+  { value: 'small', label: 'Small', description: '5–10 kg' },
+  { value: 'medium', label: 'Medium', description: '10–25 kg' },
+  { value: 'large', label: 'Large', description: '25–45 kg' },
+  { value: 'giant', label: 'Giant', description: 'Over 45 kg' },
+]
+
+export const energyLevels: readonly TraitOption<EnergyLevel>[] = [
+  { value: 'low', label: 'Low', description: 'Short, slow walks are plenty' },
+  { value: 'moderate', label: 'Moderate', description: 'Happy with a steady stroll' },
+  { value: 'high', label: 'High', description: 'Wants a long, brisk walk' },
+  { value: 'very_high', label: 'Very high', description: 'Could keep going all day' },
+]
+
+export const leashBehaviors: readonly TraitOption<LeashBehavior>[] = [
+  { value: 'calm', label: 'Calm', description: 'Walks nicely beside you' },
+  { value: 'pulls', label: 'Pulls', description: 'Leans into the leash' },
+  { value: 'lunges', label: 'Lunges', description: 'Jumps at things that catch their eye' },
+  { value: 'reactive', label: 'Reactive', description: 'Barks or lunges at dogs or people' },
+]
+
+export const temperaments: readonly TraitOption<Temperament>[] = [
+  { value: 'independent', label: 'Independent', description: 'Does their own thing' },
+  { value: 'stubborn', label: 'Stubborn', description: 'Needs some convincing' },
+  { value: 'aloof', label: 'Aloof', description: 'Keeps to themselves' },
+]
+
+export const dogSizeLabels = Object.fromEntries(dogSizes.map((o) => [o.value, o.label])) as Record<
+  DogSize,
+  string
+>

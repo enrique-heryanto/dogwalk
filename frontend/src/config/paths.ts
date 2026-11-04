@@ -7,6 +7,7 @@ export const paths = {
   register: '/register',
   profile: '/profile',
   dogs: '/dogs',
+  dogNew: '/dogs/new',
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
@@ -16,7 +17,6 @@ export const paths = {
   // show the not-found page until their route lands.
   chat: '/chat',
   history: '/history',
-  dogNew: '/dogs/new',
   dog: (id: number) => `/dogs/${id}`,
   bookSchedule: '/book/schedule',
   walkerSetup: '/walker/setup',

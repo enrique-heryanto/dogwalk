@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
 import { ButtonLink } from '@/components/ui/button'
@@ -21,10 +21,13 @@ export default function DogListRoute() {
       <header className="flex items-center gap-4">
         <BackLink to={paths.home} />
         <h1 className="font-display text-2xl font-extrabold md:text-3xl">Your dogs</h1>
-        <ButtonLink to={paths.dogNew} className="ml-auto px-5">
-          <Plus className="size-5" aria-hidden="true" />
-          Add dog
-        </ButtonLink>
+        <Link
+          to={paths.dogNew}
+          aria-label="Add dog"
+          className="ml-auto flex size-icon-button shrink-0 items-center justify-center rounded-full bg-primary text-text-on-dark shadow-card active:bg-primary-pressed"
+        >
+          <Plus size={22} strokeWidth={2.2} aria-hidden="true" />
+        </Link>
       </header>
 
       <QueryState
@@ -45,6 +48,9 @@ export default function DogListRoute() {
               <p className="text-helper text-text-muted">
                 Add your dog so walkers know who they&apos;re walking.
               </p>
+              <ButtonLink to={paths.dogNew} className="mt-5 w-full">
+                Add your first dog
+              </ButtonLink>
             </div>
           ) : (
             <ul className="grid gap-3 md:grid-cols-2 md:gap-4">
