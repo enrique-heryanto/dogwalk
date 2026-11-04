@@ -19,6 +19,7 @@ const fieldMessages: Record<string, (param?: string) => string> = {
   max: (param) => `Must be at most ${param}`,
   eqfield: () => "Doesn't match",
   oneof: () => 'Choose one of the options',
+  unique: () => 'Pick each option only once',
 }
 
 type ServerFieldError = {

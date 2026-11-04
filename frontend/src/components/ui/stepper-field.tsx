@@ -13,6 +13,8 @@ type StepperFieldProps = {
   inputRef?: Ref<HTMLInputElement>
   step: number
   min: number
+  // No upper bound when omitted.
+  max?: number
   unit: string
   hint?: string
   error?: string
@@ -21,8 +23,8 @@ type StepperFieldProps = {
 const roundButton =
   'flex size-icon-button shrink-0 items-center justify-center rounded-full bg-surface-muted text-on-cream-button disabled:opacity-40'
 
-// A number with − / + buttons that move it by `step`. The number can also be
-// typed in directly.
+// A number with − / + buttons that move it by `step`, kept within min…max.
+// The number can also be typed in directly (the form's schema checks it).
 export function StepperField({
   label,
   name,
@@ -32,6 +34,7 @@ export function StepperField({
   inputRef,
   step,
   min,
+  max,
   unit,
   hint,
   error,
@@ -60,6 +63,7 @@ export function StepperField({
             type="number"
             inputMode="numeric"
             min={min}
+            max={max}
             step={step}
             value={value ?? ''}
             onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.valueAsNumber)}
@@ -76,7 +80,8 @@ export function StepperField({
         <button
           type="button"
           aria-label={`${step} ${unit} more`}
-          onClick={() => onChange((value ?? 0) + step)}
+          disabled={max !== undefined && value !== undefined && value >= max}
+          onClick={() => onChange(Math.min(max ?? Infinity, (value ?? 0) + step))}
           className={roundButton}
         >
           <Plus className="size-5" aria-hidden="true" />

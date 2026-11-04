@@ -10,6 +10,7 @@ export const paths = {
   dogNew: '/dogs/new',
   dog: (id: number) => `/dogs/${id}`,
   dogEdit: (id: number) => `/dogs/${id}/edit`,
+  walkerSetup: '/walker/setup',
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
@@ -20,6 +21,5 @@ export const paths = {
   chat: '/chat',
   history: '/history',
   bookSchedule: '/book/schedule',
-  walkerSetup: '/walker/setup',
   walkerRequests: '/walker/requests',
 }

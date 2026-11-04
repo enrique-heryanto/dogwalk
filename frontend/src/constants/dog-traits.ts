@@ -1,4 +1,4 @@
-import type { DogSex, DogSize, EnergyLevel, LeashBehavior, Temperament } from '@/types/api'
+import type { AgeGroup, DogSex, DogSize, EnergyLevel, LeashBehavior, Temperament } from '@/types/api'
 
 // The dog trait values the API accepts, in display order, with their labels.
 // The dog form and the walker-profile form (accepted sizes) both read from
@@ -9,6 +9,10 @@ export type TraitOption<T extends string> = {
   label: string
   description?: string
 }
+
+// Just the values, e.g. for a z.enum.
+export const traitValues = <T extends string>(options: readonly TraitOption<T>[]) =>
+  options.map((o) => o.value)
 
 export const dogSexes: readonly TraitOption<DogSex>[] = [
   { value: 'male', label: 'Male' },
@@ -42,6 +46,14 @@ export const temperaments: readonly TraitOption<Temperament>[] = [
   { value: 'independent', label: 'Independent', description: 'Does their own thing' },
   { value: 'stubborn', label: 'Stubborn', description: 'Needs some convincing' },
   { value: 'aloof', label: 'Aloof', description: 'Keeps to themselves' },
+]
+
+// Never stored on a dog: the API derives it from birth_date (buckets in
+// backend/internal/dog/model.go). Walkers pick the ones they accept.
+export const ageGroups: readonly TraitOption<AgeGroup>[] = [
+  { value: 'young', label: 'Young', description: 'Under 3 years' },
+  { value: 'adult', label: 'Adult', description: '3–7 years' },
+  { value: 'senior', label: 'Senior', description: '8 years and over' },
 ]
 
 export const dogSizeLabels = Object.fromEntries(dogSizes.map((o) => [o.value, o.label])) as Record<

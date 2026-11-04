@@ -6,15 +6,13 @@ import {
   energyLevels,
   leashBehaviors,
   temperaments,
-  type TraitOption,
+  traitValues,
 } from '@/constants/dog-traits'
 import type { Dog } from '@/types/api'
 
 // Mirrors the Dog request body of POST /dogs and PUT /dogs/:id
 // (dogwalk/backend/docs/api-contract.md §5). The server decides; this only
 // saves a round trip.
-
-const valuesOf = <T extends string>(options: readonly TraitOption<T>[]) => options.map((o) => o.value)
 
 // Optional free text for the walker: "" is allowed and sent as "".
 const notes = z.string().trim().max(2000, 'Use at most 2000 characters')
@@ -34,17 +32,17 @@ export const dogSchema = z.object({
     .trim()
     .min(1, 'Enter the breed, or "Mixed"')
     .max(100, 'Use at most 100 characters'),
-  sex: z.enum(valuesOf(dogSexes), { error: 'Pick one' }),
+  sex: z.enum(traitValues(dogSexes), { error: 'Pick one' }),
   birth_date: z
     .string()
     .min(1, 'Enter the birth date')
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date')
     // Same-format strings compare in date order.
     .refine((date) => date <= todayISO(), "Birth date can't be in the future"),
-  size: z.enum(valuesOf(dogSizes), { error: 'Pick a size' }),
-  energy_level: z.enum(valuesOf(energyLevels), { error: 'Pick an energy level' }),
-  leash_behavior: z.enum(valuesOf(leashBehaviors), { error: 'Pick how they walk on the leash' }),
-  temperament: z.enum(valuesOf(temperaments), { error: 'Pick a temperament' }),
+  size: z.enum(traitValues(dogSizes), { error: 'Pick a size' }),
+  energy_level: z.enum(traitValues(energyLevels), { error: 'Pick an energy level' }),
+  leash_behavior: z.enum(traitValues(leashBehaviors), { error: 'Pick how they walk on the leash' }),
+  temperament: z.enum(traitValues(temperaments), { error: 'Pick a temperament' }),
   is_reactive: z.boolean(),
   is_escape_artist: z.boolean(),
   avg_walk_time_minutes: z

@@ -17,7 +17,7 @@ import {
   SizeIcon,
   leashIcons,
   temperamentIcons,
-} from '../trait-icons'
+} from '@/constants/dog-trait-icons'
 
 // Everything about one dog, read-only. Owns the page's h1 (the dog's name,
 // in the hero card), so the route's header only has the Back / Edit buttons.

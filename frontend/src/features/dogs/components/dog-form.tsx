@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useId, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { ChoiceTiles, type TileOption } from '@/components/ui/choice-tiles'
+import { ChoiceTiles } from '@/components/ui/choice-tiles'
 import { FormAlert } from '@/components/ui/form-alert'
+import { FormSection } from '@/components/ui/form-section'
 import { ImagePlaceholder } from '@/components/ui/image-placeholder'
 import { StepSlider } from '@/components/ui/step-slider'
 import { StepperField } from '@/components/ui/stepper-field'
@@ -18,7 +19,6 @@ import {
   energyLevels,
   leashBehaviors,
   temperaments,
-  type TraitOption,
 } from '@/constants/dog-traits'
 import { ApiError, isUnauthenticated } from '@/lib/api-client'
 import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
@@ -32,12 +32,7 @@ import {
   toDogFormValues,
   todayISO,
 } from '../schema'
-import { leashIcons, sexIcons, temperamentIcons } from '../trait-icons'
-
-const withIcons = <T extends string>(
-  options: readonly TraitOption<T>[],
-  icons: Record<T, TileOption<T>['icon']>,
-): TileOption<T>[] => options.map((o) => ({ ...o, icon: icons[o.value] }))
+import { leashIcons, sexIcons, temperamentIcons, withIcons } from '@/constants/dog-trait-icons'
 
 const sexTiles = withIcons(dogSexes, sexIcons)
 const leashTiles = withIcons(leashBehaviors, leashIcons)
@@ -87,7 +82,7 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
 
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-8">
-      <Section title="Basics">
+      <FormSection title="Basics">
         <TextField
           label="Name"
           placeholder="e.g. Mochi"
@@ -126,9 +121,9 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
           error={errorFor('birth_date')}
           {...register('birth_date')}
         />
-      </Section>
+      </FormSection>
 
-      <Section title="Size & energy">
+      <FormSection title="Size & energy">
         <Controller
           control={control}
           name="size"
@@ -163,9 +158,9 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
             />
           )}
         />
-      </Section>
+      </FormSection>
 
-      <Section title="Behaviour">
+      <FormSection title="Behaviour">
         <Controller
           control={control}
           name="leash_behavior"
@@ -190,7 +185,6 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
               label="Temperament"
               name={field.name}
               options={temperamentTiles}
-              columns={3}
               value={field.value}
               onChange={field.onChange}
               onBlur={field.onBlur}
@@ -209,9 +203,9 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
           description="Slips collars or bolts through gaps"
           {...register('is_escape_artist')}
         />
-      </Section>
+      </FormSection>
 
-      <Section title="Walks">
+      <FormSection title="Walks">
         <Controller
           control={control}
           name="avg_walk_time_minutes"
@@ -231,9 +225,9 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
             />
           )}
         />
-      </Section>
+      </FormSection>
 
-      <Section title="Care notes" description="Optional. Walkers see these before accepting a walk.">
+      <FormSection title="Care notes" description="Optional. Walkers see these before accepting a walk.">
         <TextAreaField
           label="Treats & feeding"
           placeholder="e.g. No treats, allergic to chicken"
@@ -258,7 +252,7 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
           error={errorFor('other_notes')}
           {...register('other_notes')}
         />
-      </Section>
+      </FormSection>
 
       <div className="flex flex-col gap-4">
         {formState.errors.root?.server?.message && (
@@ -274,29 +268,6 @@ export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
         </Button>
       </div>
     </form>
-  )
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string
-  description?: string
-  children: ReactNode
-}) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h2 id={id} className="font-display text-lg font-extrabold">
-          {title}
-        </h2>
-        {description && <p className="text-helper text-text-muted">{description}</p>}
-      </div>
-      {children}
-    </section>
   )
 }
 
