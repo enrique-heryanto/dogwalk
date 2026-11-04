@@ -1,15 +1,4 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import {
-  EyeOff,
-  Feather,
-  Footprints,
-  Mars,
-  Mountain,
-  ShieldAlert,
-  Venus,
-  Wind,
-  Zap,
-} from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useNavigate } from 'react-router'
@@ -31,44 +20,44 @@ import {
   temperaments,
   type TraitOption,
 } from '@/constants/dog-traits'
-import { isUnauthenticated } from '@/lib/api-client'
+import { ApiError, isUnauthenticated } from '@/lib/api-client'
 import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
 import type { Dog, DogSize, EnergyLevel } from '@/types/api'
-import { useCreateDog } from '../api'
+import type { DogBody } from '../api'
 import {
   type DogFormOutput,
   type DogFormValues,
   dogSchema,
   emptyDogForm,
+  toDogFormValues,
   todayISO,
 } from '../schema'
+import { leashIcons, sexIcons, temperamentIcons } from '../trait-icons'
 
 const withIcons = <T extends string>(
   options: readonly TraitOption<T>[],
   icons: Record<T, TileOption<T>['icon']>,
 ): TileOption<T>[] => options.map((o) => ({ ...o, icon: icons[o.value] }))
 
-const sexTiles = withIcons(dogSexes, { male: Mars, female: Venus })
-const leashTiles = withIcons(leashBehaviors, {
-  calm: Feather,
-  pulls: Wind,
-  lunges: Zap,
-  reactive: ShieldAlert,
-})
-const temperamentTiles = withIcons(temperaments, {
-  independent: Footprints,
-  stubborn: Mountain,
-  aloof: EyeOff,
-})
+const sexTiles = withIcons(dogSexes, sexIcons)
+const leashTiles = withIcons(leashBehaviors, leashIcons)
+const temperamentTiles = withIcons(temperaments, temperamentIcons)
 
-// Creates a dog. The photo isn't part of this form: it's uploaded from the
-// dog's profile page once the dog exists.
-export function DogForm({ onCreated }: { onCreated: (dog: Dog) => void }) {
-  const { trigger } = useCreateDog()
+type DogFormProps = {
+  // Editing: the saved dog the form starts from. Omitted: a new dog.
+  dog?: Dog
+  // Sends the body (create or update; the route picks which).
+  submit: (body: DogBody) => Promise<Dog>
+  submitLabel: string
+  onSaved: (dog: Dog) => void
+}
+
+// Creates or edits a dog. The photo isn't part of this form.
+export function DogForm({ dog, submit, submitLabel, onSaved }: DogFormProps) {
   const navigate = useNavigate()
   const form = useForm<DogFormValues, unknown, DogFormOutput>({
     resolver: zodResolver(dogSchema),
-    defaultValues: emptyDogForm,
+    defaultValues: dog ? toDogFormValues(dog) : emptyDogForm,
     mode: 'onTouched',
   })
   const { register, control, handleSubmit, setError, formState } = form
@@ -76,7 +65,7 @@ export function DogForm({ onCreated }: { onCreated: (dog: Dog) => void }) {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      onCreated(await trigger(values))
+      onSaved(await submit(values))
     } catch (error) {
       if (isUnauthenticated(error)) {
         navigate(paths.login, { replace: true })
@@ -85,7 +74,14 @@ export function DogForm({ onCreated }: { onCreated: (dog: Dog) => void }) {
       const handled = handleServerError(error, {
         invalid_birth_date: { field: 'birth_date', message: "Birth date can't be in the future" },
       })
-      if (!handled) setError('root.server', { message: genericErrorMessage(error) })
+      if (handled) return
+      setError('root.server', {
+        message:
+          // Editing a dog that was deleted meanwhile (e.g. in another tab).
+          error instanceof ApiError && error.code === 'dog_not_found'
+            ? 'This dog no longer exists.'
+            : genericErrorMessage(error),
+      })
     }
   })
 
@@ -268,8 +264,13 @@ export function DogForm({ onCreated }: { onCreated: (dog: Dog) => void }) {
         {formState.errors.root?.server?.message && (
           <FormAlert message={formState.errors.root.server.message} />
         )}
-        <Button type="submit" loading={formState.isSubmitting}>
-          Add dog
+        {/* Editing with nothing changed: nothing to save. */}
+        <Button
+          type="submit"
+          loading={formState.isSubmitting}
+          disabled={dog !== undefined && !formState.isDirty}
+        >
+          {submitLabel}
         </Button>
       </div>
     </form>

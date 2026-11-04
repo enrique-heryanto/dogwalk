@@ -19,6 +19,10 @@ export const router = createBrowserRouter([
       { path: paths.profile, lazy: page(() => import('./routes/profile')) },
       { path: paths.dogs, lazy: page(() => import('./routes/dogs/list')) },
       { path: paths.dogNew, lazy: page(() => import('./routes/dogs/new')) },
+      // Patterns for paths.dog(id) / paths.dogEdit(id). /dogs/new above wins over
+      // :id: React Router ranks static segments first.
+      { path: '/dogs/:id', lazy: page(() => import('./routes/dogs/detail')) },
+      { path: '/dogs/:id/edit', lazy: page(() => import('./routes/dogs/edit')) },
     ],
   },
   { path: '*', lazy: page(() => import('./routes/not-found')) },

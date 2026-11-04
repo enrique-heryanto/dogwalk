@@ -4,6 +4,7 @@ import { UserAvatar } from '@/components/user-avatar'
 import { paths } from '@/config/paths'
 import { dogSizeLabels } from '@/constants/dog-traits'
 import type { Dog } from '@/types/api'
+import { formatAge } from '../format'
 
 // One dog in the "Your dogs" list, linking to its profile.
 export function DogCard({ dog }: { dog: Dog }) {
@@ -25,18 +26,4 @@ export function DogCard({ dog }: { dog: Dog }) {
       <ChevronRight className="size-5 shrink-0 text-text-muted" aria-hidden="true" />
     </Link>
   )
-}
-
-// "3 yrs", "1 yr", or months under a year ("7 mos"). birth_date is a plain
-// YYYY-MM-DD, read as a local date: new Date('2023-05-01') would parse it as
-// UTC midnight, a day early in timezones west of UTC.
-function formatAge(birthDate: string, today = new Date()) {
-  const [y, m, d] = birthDate.split('-').map(Number) as [number, number, number]
-  let months = (today.getFullYear() - y) * 12 + (today.getMonth() + 1 - m)
-  if (today.getDate() < d) months -= 1
-  months = Math.max(months, 0)
-
-  if (months < 12) return `${months} ${months === 1 ? 'mo' : 'mos'}`
-  const years = Math.floor(months / 12)
-  return `${years} ${years === 1 ? 'yr' : 'yrs'}`
 }

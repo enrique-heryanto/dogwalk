@@ -48,3 +48,8 @@ export const dogSizeLabels = Object.fromEntries(dogSizes.map((o) => [o.value, o.
   DogSize,
   string
 >
+
+// The option for a value, e.g. traitOption(dogSizes, 'small').label → "Small".
+export function traitOption<T extends string>(options: readonly TraitOption<T>[], value: T) {
+  return options.find((o) => o.value === value)!
+}

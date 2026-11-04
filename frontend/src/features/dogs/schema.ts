@@ -8,6 +8,7 @@ import {
   temperaments,
   type TraitOption,
 } from '@/constants/dog-traits'
+import type { Dog } from '@/types/api'
 
 // Mirrors the Dog request body of POST /dogs and PUT /dogs/:id
 // (dogwalk/backend/docs/api-contract.md §5). The server decides; this only
@@ -74,3 +75,23 @@ export const emptyDogForm: DefaultValues<DogFormValues> = {
   vaccination_info: '',
   other_notes: '',
 }
+
+// A saved dog as the form's starting values (editing). Its fields already
+// have the form's types.
+export const toDogFormValues = (dog: Dog): DogFormValues => ({
+  name: dog.name,
+  breed: dog.breed,
+  sex: dog.sex,
+  birth_date: dog.birth_date,
+  size: dog.size,
+  energy_level: dog.energy_level,
+  leash_behavior: dog.leash_behavior,
+  temperament: dog.temperament,
+  is_reactive: dog.is_reactive,
+  is_escape_artist: dog.is_escape_artist,
+  avg_walk_time_minutes: dog.avg_walk_time_minutes,
+  feeding_permissions: dog.feeding_permissions,
+  special_needs: dog.special_needs,
+  vaccination_info: dog.vaccination_info,
+  other_notes: dog.other_notes,
+})
