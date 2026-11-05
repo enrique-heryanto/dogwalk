@@ -42,6 +42,11 @@ export function WheelPicker({
     0,
   )
 
+  // What the options are, not which array holds them: callers build a new
+  // array every render, and the effect below must not re-run on a parent
+  // re-render that changed nothing (one mid-drag would yank the wheel back).
+  const optionsKey = options.map((o) => o.value).join()
+
   // Keep the selected row centred when the value or the options change from
   // outside (a tap, a key, another column clamping this one). The first time
   // it jumps there; after that it glides.
@@ -55,7 +60,7 @@ export function WheelPicker({
       behavior: hasScrolled.current && !prefersReducedMotion() ? 'smooth' : 'instant',
     })
     hasScrolled.current = true
-  }, [selected, options])
+  }, [selected, optionsKey])
 
   useEffect(() => () => clearTimeout(settleTimer.current), [])
 
