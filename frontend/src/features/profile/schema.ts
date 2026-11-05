@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { optionalCoordinate } from '@/lib/location'
 import { nationalPhoneSchema, toNationalPhone } from '@/lib/phone'
 import type { Profile } from '@/types/api'
 
@@ -11,20 +12,6 @@ const optionalText = (max: number, tooLong: string) =>
     .trim()
     .max(max, tooLong)
     .transform((value) => value || null)
-
-// A typed-in coordinate (until the map picker replaces these inputs).
-const coordinate = (bound: number) =>
-  z
-    .string()
-    .trim()
-    .transform((value) => (value === '' ? null : Number(value)))
-    .pipe(
-      z
-        .number({ error: 'Enter a number, e.g. -6.2088' })
-        .min(-bound, `Must be between -${bound} and ${bound}`)
-        .max(bound, `Must be between -${bound} and ${bound}`)
-        .nullable(),
-    )
 
 const locationFields = ['address', 'latitude', 'longitude'] as const
 
@@ -39,8 +26,8 @@ export const profileSchema = z
     name: z.string().trim().min(1, 'Enter your name').max(100, 'Use at most 100 characters'),
     phone: nationalPhoneSchema,
     address: optionalText(500, 'Use at most 500 characters'),
-    latitude: coordinate(90),
-    longitude: coordinate(180),
+    latitude: optionalCoordinate(90),
+    longitude: optionalCoordinate(180),
   })
   // The location is all-or-nothing: set all three, or clear all three.
   .superRefine((values, ctx) => {

@@ -23,6 +23,7 @@ export const router = createBrowserRouter([
       // :id: React Router ranks static segments first.
       { path: '/dogs/:id', lazy: page(() => import('./routes/dogs/detail')) },
       { path: '/dogs/:id/edit', lazy: page(() => import('./routes/dogs/edit')) },
+      { path: paths.bookSchedule, lazy: page(() => import('./routes/book/schedule')) },
       { path: paths.walkerSetup, lazy: page(() => import('./routes/walker/setup')) },
     ],
   },
