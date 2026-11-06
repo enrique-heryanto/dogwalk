@@ -97,8 +97,8 @@ export const scheduleSchema = z.object({
     .trim()
     .min(1, 'Enter the pickup address')
     .max(500, 'Use at most 500 characters'),
-  latitude: requiredCoordinate(90, 'Enter the latitude'),
-  longitude: requiredCoordinate(180, 'Enter the longitude'),
+  latitude: requiredCoordinate(90, 'Drop a pin on the map'),
+  longitude: requiredCoordinate(180, 'Drop a pin on the map'),
 })
 
 export type ScheduleFormValues = z.input<typeof scheduleSchema>

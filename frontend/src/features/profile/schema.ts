@@ -17,8 +17,8 @@ const locationFields = ['address', 'latitude', 'longitude'] as const
 
 const missingMessages = {
   address: 'Add the address too',
-  latitude: 'Add the latitude too',
-  longitude: 'Add the longitude too',
+  latitude: 'Drop a pin on the map too',
+  longitude: 'Drop a pin on the map too',
 }
 
 export const profileSchema = z

@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
-// Typed-in coordinates (until a map picker replaces the inputs). The form
-// holds them as strings; the schema turns them into numbers, with an empty
-// box as null.
+// Coordinates picked on the map (LocationPicker). The form holds them as
+// strings, like every other field; the schema turns them into numbers, with
+// an empty one (no pin) as null.
 
 const typedNumber = z
   .string()
@@ -28,3 +28,16 @@ export const requiredCoordinate = (bound: number, missing: string) =>
       bound,
     ),
   )
+
+export type Point = { latitude: number; longitude: number }
+
+// The pin the form's latitude/longitude strings describe, or null when
+// either is empty or not a number (no pin).
+export function toPoint(latitude: string | undefined, longitude: string | undefined): Point | null {
+  if (!latitude?.trim() || !longitude?.trim()) return null
+  const point = { latitude: Number(latitude), longitude: Number(longitude) }
+  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude) ? point : null
+}
+
+// A coordinate as the form stores it: 6 decimals is about 10 cm.
+export const toCoordinateString = (value: number) => value.toFixed(6)

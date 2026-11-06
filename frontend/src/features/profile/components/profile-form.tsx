@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { CircleCheck } from 'lucide-react'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
+import { LocationPicker } from '@/components/location-picker'
 import { Button } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
 import { PhoneField } from '@/components/ui/phone-field'
@@ -9,10 +10,15 @@ import { TextField } from '@/components/ui/text-field'
 import { phoneCountryCode } from '@/config/app'
 import { ApiError } from '@/lib/api-client'
 import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
+import { toCoordinateString, toPoint } from '@/lib/location'
 import { toFullPhone } from '@/lib/phone'
 import type { Profile } from '@/types/api'
 import { useUpdateMe } from '../api'
 import { profileSchema, toFormValues } from '../schema'
+
+// The picker sets fields that have no input of their own, so it marks them
+// touched and validates itself (like typing then leaving a field would).
+const pickedValue = { shouldDirty: true, shouldTouch: true, shouldValidate: true } as const
 
 type ProfileFormProps = {
   profile: Profile
@@ -29,8 +35,13 @@ export function ProfileForm({ profile, locationId }: ProfileFormProps) {
     defaultValues: toFormValues(profile),
     mode: 'onTouched',
   })
-  const { register, handleSubmit, setError, reset, formState } = form
+  const { control, register, handleSubmit, setError, setValue, reset, formState } = form
   const { errorFor, handleServerError } = useFieldErrors(form)
+  const [latitude, longitude] = useWatch({ control, name: ['latitude', 'longitude'] })
+  // Both asked for (no ||), so the server-error mapping knows the form
+  // shows both fields.
+  const latitudeError = errorFor('latitude')
+  const longitudeError = errorFor('longitude')
   const [saved, setSaved] = useState(false)
 
   const onSubmit = handleSubmit(async (values) => {
@@ -52,7 +63,7 @@ export function ProfileForm({ profile, locationId }: ProfileFormProps) {
       setError('root.server', {
         message:
           error instanceof ApiError && error.code === 'location_incomplete'
-            ? 'Fill in the address, latitude and longitude, or leave all three empty.'
+            ? 'Drop a pin and fill in the address, or clear both.'
             : genericErrorMessage(error),
       })
     }
@@ -96,30 +107,29 @@ export function ProfileForm({ profile, locationId }: ProfileFormProps) {
             walks are chosen per booking.
           </p>
         </div>
+        <LocationPicker
+          label="Pin on the map"
+          value={toPoint(latitude, longitude)}
+          onChange={(point) => {
+            setValue('latitude', toCoordinateString(point.latitude), pickedValue)
+            setValue('longitude', toCoordinateString(point.longitude), pickedValue)
+          }}
+          onAddress={(address) => setValue('address', address, pickedValue)}
+          onClear={() => {
+            for (const field of ['address', 'latitude', 'longitude'] as const) {
+              setValue(field, '', pickedValue)
+            }
+          }}
+          error={latitudeError ?? longitudeError}
+        />
         <TextField
           label="Address"
           autoComplete="street-address"
           placeholder="e.g. Jl. Sudirman 1, Jakarta"
+          hint="Filled in from the pin; edit it if it's not quite right."
           error={errorFor('address')}
           {...register('address')}
         />
-        {/* Plain inputs for now; a map picker will fill these in. */}
-        <div className="grid grid-cols-2 gap-3">
-          <TextField
-            label="Latitude"
-            inputMode="decimal"
-            placeholder="-6.2088"
-            error={errorFor('latitude')}
-            {...register('latitude')}
-          />
-          <TextField
-            label="Longitude"
-            inputMode="decimal"
-            placeholder="106.8456"
-            error={errorFor('longitude')}
-            {...register('longitude')}
-          />
-        </div>
       </section>
 
       <div className="mt-1 flex flex-col gap-4">

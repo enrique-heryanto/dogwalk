@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm, useWatch, type DefaultValues } from 'react-hook-form'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
+import { LocationPicker } from '@/components/location-picker'
 import { QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
 import { Button } from '@/components/ui/button'
@@ -24,9 +25,14 @@ import { useMe } from '@/features/profile/api'
 import { useNow } from '@/hooks/use-now'
 import { isUnauthenticated } from '@/lib/api-client'
 import { useFieldErrors } from '@/lib/form-errors'
+import { toCoordinateString, toPoint } from '@/lib/location'
 import type { Dog, Profile } from '@/types/api'
 
 const formPlaceholder = <Skeleton className="h-[40rem]" />
+
+// The map picker sets fields that have no input of their own, so it marks
+// them touched and validates itself (like typing then leaving a field would).
+const pickedValue = { shouldDirty: true, shouldTouch: true, shouldValidate: true } as const
 
 // The booking wizard's first step: which dog, when, and where to pick it up.
 // Submitting doesn't call the API; it moves on to the walker results with the
@@ -96,9 +102,10 @@ function ScheduleForm({ dogs, profile }: { dogs: Dog[]; profile: Profile }) {
     defaultValues: defaultValues(search, dogs, profile),
     mode: 'onTouched',
   })
-  const { control, register, handleSubmit, formState } = form
+  const { control, register, handleSubmit, setValue, formState } = form
   const { errorFor } = useFieldErrors(form)
   const dogId = useWatch({ control, name: 'dog_id' })
+  const [latitude, longitude] = useWatch({ control, name: ['latitude', 'longitude'] })
   const dog = dogs.find((d) => d.id === dogId)
 
   const onSubmit = handleSubmit(async (values) => {
@@ -161,30 +168,24 @@ function ScheduleForm({ dogs, profile }: { dogs: Dog[]; profile: Profile }) {
         title="Pickup point"
         description="Where the walker collects your dog. Starts as your profile's location."
       >
+        <LocationPicker
+          label="Pin on the map"
+          value={toPoint(latitude, longitude)}
+          onChange={(point) => {
+            setValue('latitude', toCoordinateString(point.latitude), pickedValue)
+            setValue('longitude', toCoordinateString(point.longitude), pickedValue)
+          }}
+          onAddress={(address) => setValue('address', address, pickedValue)}
+          error={errorFor('latitude') ?? errorFor('longitude')}
+        />
         <TextField
           label="Address"
           autoComplete="street-address"
           placeholder="e.g. Jl. Sudirman 1, Jakarta"
+          hint="Filled in from the pin; add a house number or landmark for the walker."
           error={errorFor('address')}
           {...register('address')}
         />
-        {/* Plain inputs for now; a map picker will fill these in. */}
-        <div className="grid grid-cols-2 gap-3">
-          <TextField
-            label="Latitude"
-            inputMode="decimal"
-            placeholder="-6.2088"
-            error={errorFor('latitude')}
-            {...register('latitude')}
-          />
-          <TextField
-            label="Longitude"
-            inputMode="decimal"
-            placeholder="106.8456"
-            error={errorFor('longitude')}
-            {...register('longitude')}
-          />
-        </div>
       </FormSection>
 
       <Button type="submit" loading={formState.isSubmitting}>
