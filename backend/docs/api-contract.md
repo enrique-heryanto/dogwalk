@@ -881,7 +881,7 @@ owner, and stays `null` where they're the walker.
 ```
 
 `dog` is still filled in after the dog is deleted. These three objects are
-only on list items, not on `GET /bookings/:id` or the action responses.
+on list items and `GET /bookings/:id`, not on the action responses.
 
 | Status | `code` | When |
 |---|---|---|
@@ -893,7 +893,8 @@ only on list items, not on `GET /bookings/:id` or the action responses.
 A booking the caller is on either side of (visibility rules above), shown
 from their side: `start_code` only appears when they're the owner.
 
-**200 OK** → `{ "data": <Booking> }`
+**200 OK** → `{ "data": <Booking list item> }`: the same shape as a
+[`GET /bookings`](#get-bookings) item, with `owner`, `walker` and `dog`.
 
 | Status | `code` | When |
 |---|---|---|

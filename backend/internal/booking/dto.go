@@ -120,8 +120,8 @@ type DogSummaryResponse struct {
 	AvatarURL *string `json:"avatar_url"`
 }
 
-// BookingListItemResponse is a booking in GET /bookings: the booking object
-// plus its owner, walker and dog.
+// BookingListItemResponse is a booking in GET /bookings and the body of
+// GET /bookings/:id: the booking object plus its owner, walker and dog.
 type BookingListItemResponse struct {
 	BookingResponse
 	Owner  PersonSummaryResponse `json:"owner"`
@@ -157,17 +157,24 @@ func partyOf(b Booking, userID int64) Party {
 func newBookingListResponse(bookings []ListedBooking, userID int64) []BookingListItemResponse {
 	res := make([]BookingListItemResponse, 0, len(bookings))
 	for _, b := range bookings {
-		res = append(res, BookingListItemResponse{
-			BookingResponse: newBookingResponse(b.Booking, partyOf(b.Booking, userID)),
-			Owner:           newPersonSummaryResponse(b.Owner),
-			Walker:          newPersonSummaryResponse(b.Walker),
-			Dog: DogSummaryResponse{
-				ID:        b.Dog.ID,
-				Name:      b.Dog.Name,
-				Breed:     b.Dog.Breed,
-				AvatarURL: avatarURL(b.Dog.AvatarPath),
-			},
-		})
+		res = append(res, newBookingListItemResponse(b, userID))
 	}
 	return res
+}
+
+// newBookingListItemResponse maps one booking, with its owner, walker and
+// dog, from the caller's side of it (owner_id vs walker_id), so the start
+// code only appears when they own it.
+func newBookingListItemResponse(b ListedBooking, userID int64) BookingListItemResponse {
+	return BookingListItemResponse{
+		BookingResponse: newBookingResponse(b.Booking, partyOf(b.Booking, userID)),
+		Owner:           newPersonSummaryResponse(b.Owner),
+		Walker:          newPersonSummaryResponse(b.Walker),
+		Dog: DogSummaryResponse{
+			ID:        b.Dog.ID,
+			Name:      b.Dog.Name,
+			Breed:     b.Dog.Breed,
+			AvatarURL: avatarURL(b.Dog.AvatarPath),
+		},
+	}
 }

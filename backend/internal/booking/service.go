@@ -63,7 +63,7 @@ type Repository interface {
 	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	Create(ctx context.Context, n NewBooking) (Booking, error)
-	Get(ctx context.Context, userID, id int64) (Booking, error)
+	Get(ctx context.Context, userID, id int64) (ListedBooking, error)
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
@@ -496,13 +496,13 @@ func (s *Service) Cancel(ctx context.Context, ownerID, bookingID int64) (Booking
 	return cancelled, nil
 }
 
-func (s *Service) Get(ctx context.Context, userID, bookingID int64) (Booking, error) {
+func (s *Service) Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error) {
 	b, err := s.repo.Get(ctx, userID, bookingID)
 	if err != nil {
 		if errors.Is(err, ErrBookingNotFound) {
-			return Booking{}, errBookingNotFound()
+			return ListedBooking{}, errBookingNotFound()
 		}
-		return Booking{}, apperr.Internal("booking_read_failed", "could not load the booking", err)
+		return ListedBooking{}, apperr.Internal("booking_read_failed", "could not load the booking", err)
 	}
 
 	return b, nil

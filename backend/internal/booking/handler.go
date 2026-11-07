@@ -16,7 +16,7 @@ type BookingService interface {
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
-	Get(ctx context.Context, userID, bookingID int64) (Booking, error)
+	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
 }
 
@@ -110,7 +110,7 @@ func (h *Handler) Get(c *gin.Context) {
 		return
 	}
 
-	httpx.OK(c, newBookingResponse(b, partyOf(b, userID)))
+	httpx.OK(c, newBookingListItemResponse(b, userID))
 }
 
 func (h *Handler) Pay(c *gin.Context) {
