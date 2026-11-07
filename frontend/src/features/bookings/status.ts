@@ -42,11 +42,16 @@ export function upcomingBookings(bookings: BookingListItem[], userId: number): S
 
 export type BadgeTone = 'live' | 'positive' | 'waiting' | 'warning'
 
-const badges: Partial<Record<BookingStatus, { label: string; tone: BadgeTone }>> = {
+const badges: Record<BookingStatus, { label: string; tone: BadgeTone }> = {
   in_progress: { label: 'Live', tone: 'live' },
   confirmed: { label: 'Booked', tone: 'positive' },
   pending: { label: 'Awaiting walker', tone: 'waiting' },
   awaiting_payment: { label: 'Unpaid', tone: 'warning' },
+  completed: { label: 'Completed', tone: 'positive' },
+  cancelled: { label: 'Cancelled', tone: 'waiting' },
+  rejected: { label: 'Declined', tone: 'warning' },
+  expired: { label: 'Expired', tone: 'waiting' },
+  payment_expired: { label: 'Payment expired', tone: 'waiting' },
 }
 
 export const statusBadge = (status: BookingStatus) => badges[status]

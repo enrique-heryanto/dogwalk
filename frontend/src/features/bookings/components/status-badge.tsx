@@ -10,7 +10,6 @@ const tones: Record<BadgeTone, string> = {
 
 export function StatusBadge({ status }: { status: BookingStatus }) {
   const badge = statusBadge(status)
-  if (!badge) return null
 
   return (
     <span

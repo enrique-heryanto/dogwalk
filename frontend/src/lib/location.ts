@@ -41,3 +41,8 @@ export function toPoint(latitude: string | undefined, longitude: string | undefi
 
 // A coordinate as the form stores it: 6 decimals is about 10 cm.
 export const toCoordinateString = (value: number) => value.toFixed(6)
+
+// Opens the point in Google Maps (the app on phones that have it, else the
+// website), for directions there.
+export const googleMapsUrl = ({ latitude, longitude }: Point) =>
+  `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`
