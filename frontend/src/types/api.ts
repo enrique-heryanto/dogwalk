@@ -149,3 +149,16 @@ export type Checkout = {
   checkout_url: string | null
   booking: Booking
 }
+
+// GET /walkers items (planned, plan-matchmaking.md): a walker who can take
+// this dog at this pickup point and time. rating.average is null until they
+// have a review.
+export type WalkerMatch = {
+  id: number
+  name: string
+  avatar_url: string | null
+  distance_km: number
+  // Handles the dog's temperament, which ranks them first.
+  handles_temperament: boolean
+  rating: { average: number | null; count: number }
+}

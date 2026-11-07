@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { requiredCoordinate } from '@/lib/location'
+import { requiredCoordinate, toPoint } from '@/lib/location'
 
 // When a walk can be booked. Mirrors the backend's pkg/schedule, which
 // answers 422 invalid_schedule otherwise: walks start on the hour or half
@@ -134,4 +134,21 @@ export function fromWizardSearch(params: URLSearchParams): {
         ? undefined
         : { address: address ?? '', latitude: lat ?? '', longitude: lng ?? '' },
   }
+}
+
+// The whole search the walkers step needs from the URL, or null when any of
+// it is missing or malformed (the schedule step then asks for it again).
+// Bookability isn't re-checked here: the search endpoint judges that.
+export function toWalkerSearch(params: URLSearchParams): {
+  dog_id: number
+  scheduled_at: string
+  address: string
+  latitude: number
+  longitude: number
+} | null {
+  const { dog_id, scheduled_at, pickup } = fromWizardSearch(params)
+  const point = pickup && toPoint(pickup.latitude, pickup.longitude)
+  const address = pickup?.address.trim()
+  if (dog_id === undefined || scheduled_at === undefined || !point || !address) return null
+  return { dog_id, scheduled_at, address, ...point }
 }

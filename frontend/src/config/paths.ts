@@ -17,6 +17,8 @@ export const paths = {
   // The booking wizard. Its progress travels in the query string
   // (features/bookings/schedule.ts: toWizardSearch).
   bookSchedule: '/book/schedule',
+  // Matchmaking results, the wizard's step after bookSchedule (same params).
+  bookWalkers: (search: Record<string, string>) => `/book/walkers?${new URLSearchParams(search)}`,
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
@@ -26,7 +28,9 @@ export const paths = {
   // show the not-found page until their route lands.
   chat: '/chat',
   history: '/history',
-  // Matchmaking results, the wizard's step after bookSchedule.
-  bookWalkers: (search: Record<string, string>) => `/book/walkers?${new URLSearchParams(search)}`,
+  // A walker's profile and reviews, opened from the matchmaking results; keeps
+  // the wizard's params for booking them.
+  bookWalker: (id: number, search: Record<string, string>) =>
+    `/book/walkers/${id}?${new URLSearchParams(search)}`,
   walkerRequests: '/walker/requests',
 }
