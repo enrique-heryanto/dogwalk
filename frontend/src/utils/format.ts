@@ -47,3 +47,8 @@ export function formatCountdown(ms: number) {
     ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
     : `${minutes}:${seconds}`
 }
+
+const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' })
+
+// A month in the viewer's timezone, for grouping: "November 2026".
+export const formatMonth = (iso: string) => month.format(new Date(iso))

@@ -29,10 +29,11 @@ export const paths = {
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
   bookingPayment: (id: number) => `/bookings/${id}/payment`,
+  // Every booking from both sides, ongoing and past (nav tab, Home's See all).
+  history: '/history',
 
   // Planned: already linked to (dashboard, booking wizard) but not in app/router.tsx yet, so they
   // show the not-found page until their route lands.
   chat: '/chat',
-  history: '/history',
   walkerRequests: '/walker/requests',
 }

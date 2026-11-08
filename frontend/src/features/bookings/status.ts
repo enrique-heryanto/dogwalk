@@ -28,16 +28,37 @@ const upcomingStatuses: Record<BookingSide, BookingStatus[]> = {
   walker: ['in_progress', 'confirmed'],
 }
 
+// Live ones first, then soonest.
+const liveThenSoonest = (a: BookingListItem, b: BookingListItem) => {
+  const live = Number(b.status === 'in_progress') - Number(a.status === 'in_progress')
+  return live || Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at)
+}
+
 // Walks happening now or still ahead, from both sides: live ones first, then
 // by scheduled time.
 export function upcomingBookings(bookings: BookingListItem[], userId: number): SidedBooking[] {
   return bookings
     .map((b) => ({ ...b, side: sideOf(b, userId) }))
     .filter((b) => upcomingStatuses[b.side].includes(b.status))
-    .sort((a, b) => {
-      const live = Number(b.status === 'in_progress') - Number(a.status === 'in_progress')
-      return live || Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at)
-    })
+    .sort(liveThenSoonest)
+}
+
+// Not finished yet, for history: Home's upcoming plus a walker's requests
+// still waiting on them. (A walker only ever sees paid bookings, so unpaid
+// ones are always the caller's own.)
+const ongoingStatuses: BookingStatus[] = ['in_progress', 'confirmed', 'pending', 'awaiting_payment']
+
+// Every booking from both sides, split for the history page: ongoing (live
+// first, then soonest) and past (finished, cancelled, declined, expired;
+// latest walk first).
+export function bookingHistory(bookings: BookingListItem[], userId: number) {
+  const sided = bookings.map((b): SidedBooking => ({ ...b, side: sideOf(b, userId) }))
+  return {
+    ongoing: sided.filter((b) => ongoingStatuses.includes(b.status)).sort(liveThenSoonest),
+    past: sided
+      .filter((b) => !ongoingStatuses.includes(b.status))
+      .sort((a, b) => Date.parse(b.scheduled_at) - Date.parse(a.scheduled_at)),
+  }
 }
 
 export type BadgeTone = 'live' | 'positive' | 'waiting' | 'warning'
@@ -54,4 +75,12 @@ const badges: Record<BookingStatus, { label: string; tone: BadgeTone }> = {
   payment_expired: { label: 'Payment expired', tone: 'waiting' },
 }
 
-export const statusBadge = (status: BookingStatus) => badges[status]
+// A paid request is "Awaiting walker" to its owner, but to the walker it's
+// theirs to answer.
+const walkerBadges: Partial<Record<BookingStatus, { label: string; tone: BadgeTone }>> = {
+  pending: { label: 'New request', tone: 'warning' },
+}
+
+// The badge for a status, worded for the caller's side when it's given.
+export const statusBadge = (status: BookingStatus, side?: BookingSide) =>
+  (side === 'walker' && walkerBadges[status]) || badges[status]

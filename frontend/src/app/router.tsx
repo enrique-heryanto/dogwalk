@@ -16,6 +16,7 @@ export const router = createBrowserRouter([
     Component: AppShell,
     children: [
       { path: paths.home, lazy: page(() => import('./routes/home')) },
+      { path: paths.history, lazy: page(() => import('./routes/history')) },
       { path: paths.profile, lazy: page(() => import('./routes/profile')) },
       { path: paths.dogs, lazy: page(() => import('./routes/dogs/list')) },
       { path: paths.dogNew, lazy: page(() => import('./routes/dogs/new')) },

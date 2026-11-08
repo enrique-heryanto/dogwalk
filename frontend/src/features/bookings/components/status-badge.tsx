@@ -1,4 +1,4 @@
-import type { BookingStatus } from '@/types/api'
+import type { BookingSide, BookingStatus } from '@/types/api'
 import { type BadgeTone, statusBadge } from '../status'
 
 const tones: Record<BadgeTone, string> = {
@@ -8,8 +8,9 @@ const tones: Record<BadgeTone, string> = {
   warning: 'bg-error-bg text-error',
 }
 
-export function StatusBadge({ status }: { status: BookingStatus }) {
-  const badge = statusBadge(status)
+// side: word it for the caller's side of the booking (see statusBadge).
+export function StatusBadge({ status, side }: { status: BookingStatus; side?: BookingSide }) {
+  const badge = statusBadge(status, side)
 
   return (
     <span

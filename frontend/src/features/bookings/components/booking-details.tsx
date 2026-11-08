@@ -41,7 +41,7 @@ export function BookingDetails({
       <section className="flex flex-col gap-3 rounded-3xl bg-surface p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="font-display text-2xl font-extrabold">#{booking.code}</h1>
-          <StatusBadge status={booking.status} />
+          <StatusBadge status={booking.status} side={isOwner ? 'pet-owner' : 'walker'} />
         </div>
         <p className="font-bold">{title}</p>
 

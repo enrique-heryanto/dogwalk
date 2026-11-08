@@ -10,7 +10,7 @@ import { usePaymentCountdown } from '../hooks/use-payment-countdown'
 import type { SidedBooking } from '../status'
 import { StatusBadge } from './status-badge'
 
-// One upcoming walk, worded from the caller's side of it. The row links to
+// One walk (Home's upcoming, history), worded from the caller's side of it. The row links to
 // the booking; an unpaid one of the caller's also gets a pay strip under it
 // (a button can't sit inside the link).
 export function BookingCard({ booking }: { booking: SidedBooking }) {
@@ -39,7 +39,7 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="line-clamp-2 leading-snug font-bold">{title}</p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <StatusBadge status={booking.status} />
+            <StatusBadge status={booking.status} side={booking.side} />
             <p className="text-helper text-text-muted">{when}</p>
           </div>
         </div>
