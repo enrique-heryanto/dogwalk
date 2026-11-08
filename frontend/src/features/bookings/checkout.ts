@@ -36,3 +36,10 @@ export function createBookingErrorMessage(error: unknown, dogName: string) {
       return genericErrorMessage(error)
   }
 }
+
+// Router state for the booking page when checkout created the booking but
+// its payment page didn't open, so the page can say so.
+export const checkoutFailedState = { checkoutFailed: true }
+
+export const isCheckoutFailedState = (state: unknown) =>
+  typeof state === 'object' && state !== null && 'checkoutFailed' in state

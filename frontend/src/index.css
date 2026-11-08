@@ -89,6 +89,8 @@
   /* Sizes */
   --spacing-input: 52px;
   --spacing-button: 56px;
+  /* Compact button, for an action inside a card (not in the handoff). */
+  --spacing-button-sm: 40px;
   --spacing-icon-button: 44px;
   --spacing-page-x: 24px;
   --container-app: 430px;
@@ -96,6 +98,8 @@
   /* Shadows */
   --shadow-button: 0 6px 0 var(--color-primary-shadow);
   --shadow-button-on-dark: 0 6px 0 rgb(40 12 5 / 0.45);
+  --shadow-button-sm: 0 3px 0 var(--color-primary-shadow);
+  --shadow-button-on-dark-sm: 0 3px 0 rgb(40 12 5 / 0.45);
   --shadow-focus: 0 0 0 4px rgb(168 67 42 / 0.15);
   --shadow-card: 0 1px 2px rgb(42 23 17 / 0.04), 0 4px 14px rgb(42 23 17 / 0.05);
   --shadow-card-hover: 0 2px 4px rgb(42 23 17 / 0.05), 0 10px 26px rgb(42 23 17 / 0.09);

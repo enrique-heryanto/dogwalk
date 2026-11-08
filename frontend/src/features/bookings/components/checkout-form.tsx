@@ -1,13 +1,20 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
 import { TextAreaField } from '@/components/ui/textarea-field'
-import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
+import { paths } from '@/config/paths'
+import { useFieldErrors } from '@/lib/form-errors'
 import { formatRupiah } from '@/utils/format'
-import { type CreateBookingBody, useCreateBooking, usePayBooking } from '../api'
-import { type CheckoutValues, checkoutSchema, createBookingErrorMessage } from '../checkout'
+import { type CreateBookingBody, useCreateBooking } from '../api'
+import {
+  type CheckoutValues,
+  checkoutFailedState,
+  checkoutSchema,
+  createBookingErrorMessage,
+} from '../checkout'
 
 type CheckoutFormProps = {
   // Everything POST /bookings needs except the instructions typed here.
@@ -21,13 +28,11 @@ type CheckoutFormProps = {
 // The provider sends them back to /bookings/:id/payment afterwards.
 //
 // If the booking was created but the checkout didn't open, the slot is still
-// held: Pay then retries the checkout for that booking instead of creating
-// another one.
+// held: the owner lands on that booking's page (replacing checkout in history,
+// so Back can't book it twice), which says so and offers Continue payment.
 export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   const create = useCreateBooking()
-  const pay = usePayBooking()
-  // The booking created without a checkout, to retry paying for.
-  const [heldId, setHeldId] = useState<number | null>(null)
+  const navigate = useNavigate()
   // Set once the browser is leaving for the checkout, so the button stays busy.
   const [redirecting, setRedirecting] = useState(false)
 
@@ -45,16 +50,6 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   }
 
   const onSubmit = handleSubmit(async ({ instructions }: CheckoutValues) => {
-    if (heldId !== null) {
-      try {
-        const { checkout_url } = await pay.trigger(heldId)
-        if (checkout_url) goToCheckout(checkout_url)
-      } catch (error) {
-        setError('root.server', { message: genericErrorMessage(error) })
-      }
-      return
-    }
-
     try {
       const { checkout_url, booking: created } = await create.trigger({
         ...booking,
@@ -63,11 +58,7 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
       if (checkout_url) {
         goToCheckout(checkout_url)
       } else {
-        setHeldId(created.id)
-        setError('root.server', {
-          message:
-            "Your walk is held, but the payment page didn't open. Try paying again.",
-        })
+        void navigate(paths.booking(created.id), { replace: true, state: checkoutFailedState })
       }
     } catch (error) {
       if (handleServerError(error)) return
@@ -88,7 +79,6 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
         hint="Optional: gate codes, where the leash is, anything they should know."
         rows={4}
         maxLength={2000}
-        disabled={heldId !== null}
         error={errorFor('instructions')}
         {...register('instructions')}
       />
@@ -99,7 +89,7 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
 
       <div className="flex flex-col gap-2">
         <Button type="submit" loading={busy}>
-          {heldId !== null ? 'Try payment again' : `Pay ${formatRupiah(price)}`}
+          Pay {formatRupiah(price)}
         </Button>
         <p className="text-center text-helper text-text-muted">
           You&apos;ll pay on a secure checkout page. The walker has to accept before the walk is

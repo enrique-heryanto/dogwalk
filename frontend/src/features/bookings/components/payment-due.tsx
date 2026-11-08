@@ -1,7 +1,8 @@
 import { Button } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
-import { formatCountdown, formatRupiah, formatTime } from '@/utils/format'
+import { formatRupiah, formatTime } from '@/utils/format'
 import { usePaymentCountdown } from '../hooks/use-payment-countdown'
+import { PaymentTimer } from './payment-timer'
 
 type PaymentDueProps = {
   walkerName: string
@@ -19,38 +20,30 @@ type PaymentDueProps = {
 export function PaymentDue({ walkerName, deadline, total, onPay, paying, error }: PaymentDueProps) {
   const { left, expired, hurry } = usePaymentCountdown(deadline)
 
+  if (expired) {
+    return (
+      <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-muted p-4">
+        <p className="text-sm font-bold text-text-label">Time to pay ran out</p>
+        <p className="text-helper text-text-muted">{walkerName}'s slot is being released.</p>
+      </div>
+    )
+  }
+
   return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-apricot-soft p-4">
-      <div className="flex items-center justify-between gap-4">
+    <div className="flex flex-col gap-3 rounded-2xl bg-apricot-soft p-4">
+      <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-sm font-bold text-text-label">
-            {expired ? 'Time to pay ran out' : 'Waiting for payment'}
-          </p>
+          <p className="text-sm font-bold text-text-label">Waiting for payment</p>
           <p className="text-helper text-text-muted">
-            {expired
-              ? `${walkerName}'s slot is being released.`
-              : `${walkerName} is held for you until ${formatTime(deadline)}.`}
+            {walkerName} is held for you until {formatTime(deadline)}.
           </p>
         </div>
-        {!expired && (
-          <p
-            role="timer"
-            aria-label={`Time left to pay: ${formatCountdown(left)}`}
-            className={`font-display text-3xl font-extrabold tabular-nums ${hurry ? 'text-error' : 'text-primary'}`}
-          >
-            {formatCountdown(left)}
-          </p>
-        )}
+        <PaymentTimer left={left} hurry={hurry} />
       </div>
-
-      {!expired && (
-        <>
-          {error && <FormAlert message={error} />}
-          <Button type="button" loading={paying} onClick={onPay}>
-            Continue payment · {formatRupiah(total)}
-          </Button>
-        </>
-      )}
+      {error && <FormAlert message={error} />}
+      <Button type="button" size="sm" className="self-start" loading={paying} onClick={onPay}>
+        Continue payment · {formatRupiah(total)}
+      </Button>
     </div>
   )
 }

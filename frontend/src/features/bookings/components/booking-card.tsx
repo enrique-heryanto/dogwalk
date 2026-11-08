@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
 import { UserAvatar } from '@/components/user-avatar'
 import { paths } from '@/config/paths'
-import { formatCountdown, formatSlot, formatTime } from '@/utils/format'
+import { formatSlot, formatTime } from '@/utils/format'
 import { useContinuePayment } from '../hooks/use-continue-payment'
 import { usePaymentCountdown } from '../hooks/use-payment-countdown'
 import type { SidedBooking } from '../status'
+import { PaymentTimer } from './payment-timer'
 import { StatusBadge } from './status-badge'
 
 // One walk (Home's upcoming, history), worded from the caller's side of it. The row links to
@@ -62,27 +63,23 @@ function PayStrip({ bookingId, deadline }: { bookingId: number; deadline: string
     return <Navigate to={`${paths.bookingPayment(bookingId)}?result=success`} />
   }
 
+  if (expired) {
+    return (
+      <p className="mx-4 mb-4 rounded-2xl bg-surface-muted px-3 py-2.5 text-helper font-bold text-text-muted">
+        Time to pay ran out
+      </p>
+    )
+  }
+
   return (
-    <div className="mx-4 mb-4 flex flex-col gap-3 rounded-2xl bg-apricot-soft p-3">
-      {expired ? (
-        <p className="text-helper font-bold text-text-label">Time to pay ran out</p>
-      ) : (
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col pl-1">
-            <p className="text-helper whitespace-nowrap text-text-label">Pay within</p>
-            <p
-              role="timer"
-              className={`font-display text-xl leading-tight font-extrabold tabular-nums ${hurry ? 'text-error' : 'text-primary'}`}
-            >
-              {formatCountdown(left)}
-            </p>
-          </div>
-          <Button type="button" className="shrink-0 px-5" loading={payment.paying} onClick={payment.start}>
-            Continue payment
-          </Button>
-        </div>
-      )}
-      {!expired && payment.error && <FormAlert message={payment.error} />}
+    <div className="mx-4 mb-4 flex flex-col gap-2 rounded-2xl bg-apricot-soft p-2 pl-3">
+      <div className="flex items-center justify-between gap-2">
+        <PaymentTimer left={left} hurry={hurry} suffix="left" />
+        <Button type="button" size="sm" className="shrink-0" loading={payment.paying} onClick={payment.start}>
+          Continue payment
+        </Button>
+      </div>
+      {payment.error && <FormAlert message={payment.error} />}
     </div>
   )
 }

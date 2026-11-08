@@ -1,4 +1,5 @@
-import { Navigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { LocationMap } from '@/components/location-map'
 import { type QueryLike, QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
@@ -7,6 +8,7 @@ import { paths } from '@/config/paths'
 import { isBookingNotFound, useBooking } from '@/features/bookings/api'
 import { BookingDetails } from '@/features/bookings/components/booking-details'
 import { BookingNotFound } from '@/features/bookings/components/booking-not-found'
+import { isCheckoutFailedState } from '@/features/bookings/checkout'
 import { useContinuePayment } from '@/features/bookings/hooks/use-continue-payment'
 import { useMe } from '@/features/profile/api'
 import { isUnauthenticated } from '@/lib/api-client'
@@ -19,12 +21,14 @@ import { parseId } from '@/utils/route-params'
 //
 // An unpaid booking's owner can continue payment from here. If it turns out
 // to be paid already (webhook still on its way), the payment-return page
-// takes over and waits for the confirmation.
+// takes over and waits for the confirmation. Checkout lands here too when the
+// booking was made but its payment page didn't open, and the page says so.
 export default function BookingDetailRoute() {
   const id = parseId(useParams().id)
   const booking = useBooking(id)
   const me = useMe()
   const payment = useContinuePayment(id)
+  const checkoutFailed = useCheckoutFailedNotice()
 
   if ([booking, me].some((q) => isUnauthenticated(q.error))) {
     return <Navigate to={paths.login} replace />
@@ -70,11 +74,43 @@ export default function BookingDetailRoute() {
                 point={{ latitude: b.latitude, longitude: b.longitude }}
                 label={b.address}
               />
-              <BookingDetails booking={b} userId={userId} payment={payment} />
+              <BookingDetails
+                booking={b}
+                userId={userId}
+                payment={{
+                  start: () => {
+                    checkoutFailed.dismiss()
+                    payment.start()
+                  },
+                  paying: payment.paying,
+                  error:
+                    payment.error ??
+                    (checkoutFailed.shown
+                      ? "Your walk is held, but the payment page didn't open. Try again."
+                      : undefined),
+                }}
+              />
             </div>
           )}
         </QueryState>
       )}
     </div>
   )
+}
+
+// True when checkout sent the owner here because the payment page didn't
+// open, until they try paying again. The router state is cleared right away,
+// so a reload doesn't bring the notice back.
+function useCheckoutFailedNotice() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [shown, setShown] = useState(() => isCheckoutFailedState(location.state))
+
+  useEffect(() => {
+    if (isCheckoutFailedState(location.state)) {
+      void navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location, navigate])
+
+  return { shown, dismiss: () => setShown(false) }
 }
