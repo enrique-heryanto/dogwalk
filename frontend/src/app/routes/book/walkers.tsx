@@ -6,7 +6,7 @@ import { paths } from '@/config/paths'
 import { toWalkerSearch } from '@/features/bookings/schedule'
 import { useDog } from '@/features/dogs/api'
 import { useWalkerSearch } from '@/features/matchmaking/api'
-import { SearchSummaryBar } from '@/features/matchmaking/components/search-summary-bar'
+import { SearchSummary } from '@/features/matchmaking/components/search-summary'
 import { WalkerList } from '@/features/matchmaking/components/walker-list'
 import { isUnauthenticated } from '@/lib/api-client'
 
@@ -46,6 +46,12 @@ export default function BookWalkersRoute() {
         </div>
       </header>
 
+      <SearchSummary
+        scheduledAt={search.scheduled_at}
+        address={search.address}
+        dog={dog.error ? null : dog.data}
+      />
+
       <QueryState
         query={walkers}
         what="walkers"
@@ -68,12 +74,6 @@ export default function BookWalkersRoute() {
           />
         )}
       </QueryState>
-
-      <SearchSummaryBar
-        scheduledAt={search.scheduled_at}
-        address={search.address}
-        dog={dog.error ? null : dog.data}
-      />
     </div>
   )
 }
