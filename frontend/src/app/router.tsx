@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
       { path: paths.bookSchedule, lazy: page(() => import('./routes/book/schedule')) },
       { path: '/book/walkers', lazy: page(() => import('./routes/book/walkers')) },
       { path: '/book/walkers/:id', lazy: page(() => import('./routes/book/walker')) },
+      { path: '/book/checkout', lazy: page(() => import('./routes/book/checkout')) },
       { path: paths.walkerSetup, lazy: page(() => import('./routes/walker/setup')) },
     ],
   },

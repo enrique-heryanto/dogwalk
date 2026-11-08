@@ -1,6 +1,7 @@
 import useSWR from 'swr'
-import { ApiError } from '@/lib/api-client'
-import type { BookingListItem } from '@/types/api'
+import useSWRMutation from 'swr/mutation'
+import { ApiError, api } from '@/lib/api-client'
+import type { BookingListItem, Checkout } from '@/types/api'
 
 // Every booking the caller is part of, as owner or as walker, newest first.
 // Which side each one is on comes from its owner_id/walker_id (see status.ts).
@@ -18,3 +19,36 @@ export function useBooking(id: number | null) {
 // answers both with booking_not_found.
 export const isBookingNotFound = (error: unknown) =>
   error instanceof ApiError && error.code === 'booking_not_found'
+
+// POST /bookings: the owner's choices from the wizard. Price, walk length and
+// deadlines are never sent; the server derives them.
+export type CreateBookingBody = {
+  walker_id: number
+  dog_id: number
+  scheduled_at: string
+  address: string
+  latitude: number
+  longitude: number
+  instructions: string | null
+}
+
+// Holds the walker's slot (awaiting_payment) and opens the payment checkout.
+// The response's booking has no owner/walker/dog summaries, so it isn't
+// seeded into /bookings/:id; the /bookings list revalidates instead.
+export function useCreateBooking() {
+  return useSWRMutation<Checkout, unknown, '/bookings', CreateBookingBody>(
+    '/bookings',
+    (path, { arg }) => api.post<Checkout>(path, arg),
+    { populateCache: false },
+  )
+}
+
+// POST /bookings/:id/pay: a fresh checkout for an unpaid booking, e.g. when
+// create couldn't open one. Revalidates the /bookings list.
+export function usePayBooking() {
+  return useSWRMutation<Checkout, unknown, '/bookings', number>(
+    '/bookings',
+    (_, { arg: id }) => api.post<Checkout>(`/bookings/${id}/pay`),
+    { populateCache: false },
+  )
+}

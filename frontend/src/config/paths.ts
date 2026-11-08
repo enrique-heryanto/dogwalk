@@ -22,6 +22,9 @@ export const paths = {
   // A walker's profile and reviews, opened from the results (same params).
   bookWalker: (id: number, search: Record<string, string>) =>
     `/book/walkers/${id}?${new URLSearchParams(search)}`,
+  // Booking summary, instructions and Pay: the wizard's last step, with the
+  // picked walker added to its params.
+  bookCheckout: (search: Record<string, string>) => `/book/checkout?${new URLSearchParams(search)}`,
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
@@ -31,8 +34,5 @@ export const paths = {
   // show the not-found page until their route lands.
   chat: '/chat',
   history: '/history',
-  // Booking summary, instructions and Pay: the wizard's last step, with the
-  // picked walker added to its params.
-  bookCheckout: (search: Record<string, string>) => `/book/checkout?${new URLSearchParams(search)}`,
   walkerRequests: '/walker/requests',
 }
