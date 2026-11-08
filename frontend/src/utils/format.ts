@@ -28,5 +28,10 @@ export function formatSlot(iso: string) {
 // Time of day only: "12:30".
 export const formatTime = (iso: string) => time.format(new Date(iso))
 
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+// A calendar date in the viewer's timezone: "5 Aug 2026".
+export const formatDate = (iso: string) => date.format(new Date(iso))
+
 // avatar_url is relative to the API host ("/uploads/avatars/<hex>.jpg").
 export const assetUrl = (path: string | null) => (path ? `${env.apiUrl}${path}` : null)

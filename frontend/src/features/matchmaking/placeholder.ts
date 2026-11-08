@@ -1,49 +1,44 @@
 import type { WalkerMatch } from '@/types/api'
 
-// Stand-in results until GET /walkers exists (plan-matchmaking.md). Shaped
+// Stand-in results until GET /walkers exists (plan-matchmaking.md), shaped
 // and ordered like the real response: temperament matches first, then
-// nearest. Delete this file, and the fetcher argument in api.ts, once the
-// endpoint lands.
+// nearest. The ids are the accepting walkers in dogwalk/seed.sql (ana 1,
+// budi 2, fajar 6, hadi 8), so their profile pages load real data from
+// GET /users/:id; distances and ratings are made up. Unlike the real search,
+// it doesn't leave out the caller. Delete this file, and the fetcher argument
+// in api.ts, once the endpoint lands.
 const placeholderWalkers: WalkerMatch[] = [
   {
-    id: 101,
-    name: 'Sari Wulandari',
-    avatar_url: null,
-    distance_km: 0.8,
-    handles_temperament: true,
-    rating: { average: 4.9, count: 37 },
-  },
-  {
-    id: 102,
+    id: 2,
     name: 'Budi Santoso',
     avatar_url: null,
     distance_km: 1.6,
     handles_temperament: true,
-    rating: { average: 4.7, count: 12 },
+    rating: { average: 4.3, count: 3 },
   },
   {
-    id: 103,
-    name: 'Rina Kartika',
+    id: 6,
+    name: 'Fajar Nugroho',
     avatar_url: null,
-    distance_km: 3.1,
+    distance_km: 2.9,
     handles_temperament: true,
+    rating: { average: 5, count: 1 },
+  },
+  {
+    id: 1,
+    name: 'Ana Wijaya',
+    avatar_url: null,
+    distance_km: 0.8,
+    handles_temperament: false,
     rating: { average: null, count: 0 },
   },
   {
-    id: 104,
-    name: 'Agus Pratama',
-    avatar_url: null,
-    distance_km: 1.2,
-    handles_temperament: false,
-    rating: { average: 4.5, count: 8 },
-  },
-  {
-    id: 105,
-    name: 'Dewi Lestari',
+    id: 8,
+    name: 'Hadi Gunawan',
     avatar_url: null,
     distance_km: 4.4,
     handles_temperament: false,
-    rating: { average: 5, count: 3 },
+    rating: { average: null, count: 0 },
   },
 ]
 

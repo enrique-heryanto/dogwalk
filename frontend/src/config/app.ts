@@ -26,3 +26,7 @@ export const geocoder = {
   url: 'https://nominatim.openstreetmap.org',
   countryCodes: 'id',
 }
+
+// What every walk costs, in whole rupiah. Mirrors the backend's flat
+// walkPrice (internal/booking/service.go), which is what's actually charged.
+export const walkPrice = 50_000

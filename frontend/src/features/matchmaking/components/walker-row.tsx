@@ -2,8 +2,7 @@ import { ChevronRight, Star } from 'lucide-react'
 import { Link } from 'react-router'
 import { UserAvatar } from '@/components/user-avatar'
 import type { WalkerMatch } from '@/types/api'
-
-const rating = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+import { formatReviewCount, formatScore } from '../format'
 
 // One walker in the search results: who they are, how they're rated, and how
 // far they are from the pickup point. Opens their profile.
@@ -25,10 +24,8 @@ export function WalkerRow({ walker, to }: { walker: WalkerMatch; to: string }) {
             <span className="flex items-center gap-1">
               <Star className="size-4 fill-current text-primary" aria-hidden="true" />
               <span className="sr-only">Rated</span>
-              <span className="font-bold text-text">{rating.format(average)}</span>
-              <span>
-                · {count} {count === 1 ? 'review' : 'reviews'}
-              </span>
+              <span className="font-bold text-text">{formatScore(average)}</span>
+              <span>· {formatReviewCount(count)}</span>
             </span>
           )}
           <span aria-hidden="true">·</span>

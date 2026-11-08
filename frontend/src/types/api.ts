@@ -160,5 +160,56 @@ export type WalkerMatch = {
   distance_km: number
   // Handles the dog's temperament, which ranks them first.
   handles_temperament: boolean
-  rating: { average: number | null; count: number }
+  rating: Rating
+}
+
+// A walker's average review score and how many reviews it's from. average
+// is null until the first review.
+export type Rating = { average: number | null; count: number }
+
+// The walker side of a public profile: what they take on and how far they go.
+export type PublicWalkerProfile = Pick<
+  WalkerProfile,
+  | 'service_radius_km'
+  | 'accepted_sizes'
+  | 'accepted_energy_levels'
+  | 'handled_leash_behaviors'
+  | 'handled_temperaments'
+  | 'accepted_age_groups'
+  | 'handles_reactive_dogs'
+  | 'handles_escape_artists'
+>
+
+// GET /users/:id: someone's public profile. walker is null unless they can be
+// booked as a walker (a walker profile with accepting_bookings on). Their
+// rating comes from GET /users/:id/reviews' summary.
+export type PublicProfile = {
+  id: number
+  name: string
+  avatar_url: string | null
+  walker: PublicWalkerProfile | null
+}
+
+// A review someone received, in one side of a booking (reviewee_role).
+export type Review = {
+  id: number
+  booking_id: number
+  reviewee_id: number
+  reviewee_role: BookingSide
+  rating: number // 1-5
+  comment: string | null
+  reviewer: PersonSummary
+  created_at: string
+}
+
+// Every review someone has in one role, not just the current page.
+// average_rating is null when review_count is 0.
+export type ReviewSummary = { average_rating: number | null; review_count: number }
+
+// GET /users/:id/reviews?as=…: one page, newest first. Pass next_cursor as
+// ?before= for the next page; it's null on the last one.
+export type ReviewPage = {
+  summary: ReviewSummary
+  reviews: Review[]
+  next_cursor: number | null
 }
