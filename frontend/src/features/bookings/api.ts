@@ -9,10 +9,19 @@ export function useBookings() {
   return useSWR<BookingListItem[]>('/bookings')
 }
 
+const PAYMENT_POLL_MS = 2_000
+
 // One booking the caller is on either side of, with its owner, walker and
 // dog (the same shape as a list item). null id: nothing is fetched.
-export function useBooking(id: number | null) {
-  return useSWR<BookingListItem>(id === null ? null : `/bookings/${id}`)
+//
+// poll: refetch every couple of seconds while it's still awaiting_payment,
+// for the payment-return page. The provider's redirect isn't proof of
+// payment; the booking only moves to pending once its webhook lands.
+export function useBooking(id: number | null, { poll = false } = {}) {
+  return useSWR<BookingListItem>(id === null ? null : `/bookings/${id}`, {
+    refreshInterval: (booking) =>
+      poll && booking?.status === 'awaiting_payment' ? PAYMENT_POLL_MS : 0,
+  })
 }
 
 // A missing booking and one the caller isn't part of look the same: the API

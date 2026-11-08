@@ -24,6 +24,7 @@ export const router = createBrowserRouter([
       { path: '/dogs/:id', lazy: page(() => import('./routes/dogs/detail')) },
       { path: '/dogs/:id/edit', lazy: page(() => import('./routes/dogs/edit')) },
       { path: '/bookings/:id', lazy: page(() => import('./routes/bookings/detail')) },
+      { path: '/bookings/:id/payment', lazy: page(() => import('./routes/bookings/payment-return')) },
       { path: paths.bookSchedule, lazy: page(() => import('./routes/book/schedule')) },
       { path: '/book/walkers', lazy: page(() => import('./routes/book/walkers')) },
       { path: '/book/walkers/:id', lazy: page(() => import('./routes/book/walker')) },
