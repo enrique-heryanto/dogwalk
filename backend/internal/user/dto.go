@@ -38,12 +38,18 @@ func newProfileResponse(p Profile) ProfileResponse {
 		Longitude: p.Longitude,
 	}
 
-	if p.AvatarPath != nil && *p.AvatarPath != "" {
-		url := avatarURLPrefix + *p.AvatarPath
-		res.AvatarURL = &url
-	}
+	res.AvatarURL = avatarURL(p.AvatarPath)
 
 	return res
+}
+
+// avatarURL maps a stored avatar path to its public URL, nil when unset.
+func avatarURL(path *string) *string {
+	if path == nil || *path == "" {
+		return nil
+	}
+	url := avatarURLPrefix + *path
+	return &url
 }
 
 // WalkerProfileRequest is the walker profile body. Every list except
@@ -127,4 +133,52 @@ func newWalkerProfileResponse(w WalkerProfile) WalkerProfileResponse {
 		CreatedAt:             w.CreatedAt,
 		UpdatedAt:             w.UpdatedAt,
 	}
+}
+
+// PublicProfileResponse is GET /users/:id. Walker is null unless the user can
+// be booked as a walker.
+type PublicProfileResponse struct {
+	ID        int64                 `json:"id"`
+	Name      string                `json:"name"`
+	AvatarURL *string               `json:"avatar_url"`
+	Walker    *PublicWalkerResponse `json:"walker"`
+}
+
+// PublicWalkerResponse is the matchmaking side of a walker profile: what dogs
+// they take and how far they go. The on/off switch and timestamps stay
+// private to GET /me/walker-profile.
+type PublicWalkerResponse struct {
+	ServiceRadiusKm       int      `json:"service_radius_km"`
+	AcceptedSizes         []string `json:"accepted_sizes"`
+	AcceptedEnergyLevels  []string `json:"accepted_energy_levels"`
+	HandledLeashBehaviors []string `json:"handled_leash_behaviors"`
+	HandledTemperaments   []string `json:"handled_temperaments"`
+	AcceptedAgeGroups     []string `json:"accepted_age_groups"`
+	HandlesReactiveDogs   bool     `json:"handles_reactive_dogs"`
+	HandlesEscapeArtists  bool     `json:"handles_escape_artists"`
+}
+
+func newPublicProfileResponse(p PublicProfile) PublicProfileResponse {
+	res := PublicProfileResponse{ID: p.ID, Name: p.Name, AvatarURL: avatarURL(p.AvatarPath)}
+	if w := p.Walker; w != nil {
+		res.Walker = &PublicWalkerResponse{
+			ServiceRadiusKm:       w.ServiceRadiusKm,
+			AcceptedSizes:         nonNil(w.AcceptedSizes),
+			AcceptedEnergyLevels:  nonNil(w.AcceptedEnergyLevels),
+			HandledLeashBehaviors: nonNil(w.HandledLeashBehaviors),
+			HandledTemperaments:   nonNil(w.HandledTemperaments),
+			AcceptedAgeGroups:     nonNil(w.AcceptedAgeGroups),
+			HandlesReactiveDogs:   w.HandlesReactiveDogs,
+			HandlesEscapeArtists:  w.HandlesEscapeArtists,
+		}
+	}
+	return res
+}
+
+// nonNil keeps an empty list `[]` in JSON instead of `null`.
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

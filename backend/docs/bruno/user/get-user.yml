@@ -1,0 +1,43 @@
+info:
+  name: Get User (public profile)
+  type: http
+  seq: 9
+
+http:
+  url: "{{base_url}}/api/v1/users/{{user_id}}"
+  method: GET
+
+docs: |
+  # Get User
+
+  Anyone's public profile, for any signed-in caller: the walker preview page
+  before booking. No contact details, location or on/off switch. Their rating
+  is `summary` from `GET /api/v1/users/:id/reviews?as=walker`.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "id": 2,
+      "name": "Budi",
+      "avatar_url": null,
+      "walker": {
+        "service_radius_km": 10,
+        "accepted_sizes": ["small", "medium"],
+        "accepted_energy_levels": ["low", "moderate", "high"],
+        "handled_leash_behaviors": ["calm", "pulls"],
+        "handled_temperaments": [],
+        "accepted_age_groups": ["young", "adult"],
+        "handles_reactive_dogs": false,
+        "handles_escape_artists": true
+      }
+    }
+  }
+  ```
+
+  `walker` is `null` when they have no walker profile or have switched
+  accepting bookings off.
+
+  ## Errors
+  - `401 unauthenticated`
+  - `404 user_not_found` - unknown or non-integer id.

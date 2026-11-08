@@ -56,3 +56,14 @@ type NewWalkerProfile struct {
 	WalkerAttributes
 	AcceptingBookings bool
 }
+
+// PublicProfile is what any signed-in user can see of someone else: no
+// contact details or location. Walker is their walker profile's matchmaking
+// fields while they can be booked as a walker (a profile with
+// accepting_bookings on), else nil.
+type PublicProfile struct {
+	ID         int64
+	Name       string
+	AvatarPath *string
+	Walker     *WalkerAttributes
+}

@@ -22,6 +22,7 @@ accept/reject: its walker), that's decided by the booking's `owner_id` /
 | GET | `/me/walker-profile` | cookie | 200 |
 | PUT | `/me/walker-profile` | cookie | 200 |
 | PUT | `/me/walker-profile/accepting-bookings` | cookie | 200 |
+| GET | `/users/:id` | cookie | 200 |
 | POST | `/dogs` | cookie | 201 |
 | GET | `/dogs` | cookie | 200 |
 | GET | `/dogs/:id` | cookie | 200 |
@@ -531,6 +532,45 @@ full walker profile (the rest is unchanged, so the client already has it):
 | 422 | `validation_failed` | Checked before the profile is looked up |
 | 404 | `walker_profile_not_found` | The caller hasn't created one yet |
 | 500 | `walker_profile_update_failed` | |
+
+### GET `/users/:id` — public profile
+
+Anyone's public profile, for any signed-in caller (themselves included): the
+walker preview page before booking. Contact details, location and the
+walker's on/off switch are never included. Their rating comes from
+[`GET /users/:id/reviews?as=walker`](#get-usersidreviews)'s `summary`.
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "id": 2,
+    "name": "Budi",
+    "avatar_url": "/uploads/avatars/9f3c.jpg",
+    "walker": {
+      "service_radius_km": 10,
+      "accepted_sizes": ["small", "medium"],
+      "accepted_energy_levels": ["low", "moderate", "high"],
+      "handled_leash_behaviors": ["calm", "pulls"],
+      "handled_temperaments": [],
+      "accepted_age_groups": ["young", "adult"],
+      "handles_reactive_dogs": false,
+      "handles_escape_artists": true
+    }
+  }
+}
+```
+
+`walker` holds the matchmaking fields of their [walker profile](#walker-profile-object)
+while they can be booked, and is `null` otherwise: no walker profile, or
+`accepting_bookings` switched off (the same rule booking create uses).
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `user_not_found` | Unknown or non-integer id |
+| 500 | `user_read_failed` | |
 
 ---
 
@@ -1210,7 +1250,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |
 | `dog_not_found` | 404 | `/dogs/:id*` (incl. `GET /dogs/:id/reviews`), booking create |
 | `booking_not_found` | 404 | `/bookings/:id*` |
-| `user_not_found` | 404 | `GET /users/:id/reviews` |
+| `user_not_found` | 404 | `GET /users/:id`, `GET /users/:id/reviews` |
 | `walker_not_found` | 404 | Booking create |
 | `payment_provider_not_found` | 404 | Webhook |
 | `email_taken` | 409 | Register |

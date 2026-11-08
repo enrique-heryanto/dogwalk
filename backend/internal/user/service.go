@@ -27,6 +27,7 @@ type Repository interface {
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
 	SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error)
 	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
+	GetPublicProfile(ctx context.Context, id int64) (PublicProfile, error)
 }
 
 // AvatarStore is the slice of internal/platform/storage this domain needs.
@@ -233,4 +234,18 @@ func (s *Service) GetWalkerProfile(ctx context.Context, userID int64) (WalkerPro
 	}
 
 	return w, nil
+}
+
+// GetPublic is someone's public profile, for any signed-in caller (including
+// themselves).
+func (s *Service) GetPublic(ctx context.Context, id int64) (PublicProfile, error) {
+	p, err := s.repo.GetPublicProfile(ctx, id)
+	if err != nil {
+		if errors.Is(err, ErrProfileNotFound) {
+			return PublicProfile{}, errUserNotFound()
+		}
+		return PublicProfile{}, apperr.Internal("user_read_failed", "could not load the user", err)
+	}
+
+	return p, nil
 }

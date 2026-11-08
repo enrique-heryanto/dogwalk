@@ -371,3 +371,60 @@ func (r *sqlxRepository) GetWalkerProfile(ctx context.Context, userID int64) (Wa
 
 	return row.walkerProfile(), nil
 }
+
+// publicProfileRow is a users row with its walker_profiles row LEFT JOINed
+// on: the walker columns are all NULL when there's no bookable profile.
+type publicProfileRow struct {
+	ID                    int64     `db:"id"`
+	Name                  string    `db:"name"`
+	AvatarPath            *string   `db:"avatar_path"`
+	ServiceRadiusKm       *int      `db:"service_radius_km"`
+	AcceptedSizes         textArray `db:"accepted_sizes"`
+	AcceptedEnergyLevels  textArray `db:"accepted_energy_levels"`
+	HandledLeashBehaviors textArray `db:"handled_leash_behaviors"`
+	HandledTemperaments   textArray `db:"handled_temperaments"`
+	AcceptedAgeGroups     textArray `db:"accepted_age_groups"`
+	HandlesReactiveDogs   *bool     `db:"handles_reactive_dogs"`
+	HandlesEscapeArtists  *bool     `db:"handles_escape_artists"`
+}
+
+// GetPublicProfile reads a user's public fields plus their walker profile,
+// joined only while it's accepting bookings (the same "bookable" rule as
+// booking create), so a paused or missing profile both read as no walker.
+func (r *sqlxRepository) GetPublicProfile(ctx context.Context, id int64) (PublicProfile, error) {
+	const query = `
+		SELECT u.id, u.name, u.avatar_path,
+		       w.service_radius_km,
+		       w.accepted_sizes, w.accepted_energy_levels, w.handled_leash_behaviors,
+		       w.handled_temperaments, w.accepted_age_groups,
+		       w.handles_reactive_dogs, w.handles_escape_artists
+		FROM users AS u
+		LEFT JOIN walker_profiles AS w ON w.user_id = u.id AND w.accepting_bookings
+		WHERE u.id = $1
+	`
+
+	var row publicProfileRow
+	if err := r.db.GetContext(ctx, &row, query, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return PublicProfile{}, ErrProfileNotFound
+		}
+		return PublicProfile{}, err
+	}
+
+	p := PublicProfile{ID: row.ID, Name: row.Name, AvatarPath: row.AvatarPath}
+	if row.ServiceRadiusKm != nil {
+		// The walker columns are NOT NULL, so one being set means all are.
+		p.Walker = &WalkerAttributes{
+			ServiceRadiusKm:       *row.ServiceRadiusKm,
+			AcceptedSizes:         row.AcceptedSizes,
+			AcceptedEnergyLevels:  row.AcceptedEnergyLevels,
+			HandledLeashBehaviors: row.HandledLeashBehaviors,
+			HandledTemperaments:   row.HandledTemperaments,
+			AcceptedAgeGroups:     row.AcceptedAgeGroups,
+			HandlesReactiveDogs:   *row.HandlesReactiveDogs,
+			HandlesEscapeArtists:  *row.HandlesEscapeArtists,
+		}
+	}
+
+	return p, nil
+}

@@ -31,3 +31,9 @@ func errLocationIncomplete() *apperr.Error {
 func errWalkerProfileNotFound() *apperr.Error {
 	return apperr.NotFound("walker_profile_not_found", "walker profile not found")
 }
+
+// errUserNotFound is GET /users/:id's 404, the same code the review domain
+// uses for GET /users/:id/reviews.
+func errUserNotFound() *apperr.Error {
+	return apperr.NotFound("user_not_found", "user not found")
+}

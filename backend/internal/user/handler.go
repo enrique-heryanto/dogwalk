@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,6 +30,7 @@ type ProfileService interface {
 	UpdateWalkerProfile(ctx context.Context, params UpdateWalkerProfileParams) (WalkerProfile, error)
 	SetAcceptingBookings(ctx context.Context, params SetAcceptingBookingsParams) (AcceptingBookings, error)
 	GetWalkerProfile(ctx context.Context, userID int64) (WalkerProfile, error)
+	GetPublic(ctx context.Context, id int64) (PublicProfile, error)
 }
 
 type Handler struct {
@@ -39,8 +41,9 @@ func NewHandler(service ProfileService) *Handler {
 	return &Handler{service: service}
 }
 
-// RegisterRoutes expects an authenticated group - every route here reads the
-// caller's id from the context set by middleware.Auth.
+// RegisterRoutes expects an authenticated group. The /me routes act on the
+// caller (their id from middleware.Auth); GET /users/:id reads anyone's public
+// profile.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/me", h.GetMe)
 	rg.PUT("/me", h.UpdateMe)
@@ -50,6 +53,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/me/walker-profile", h.CreateWalkerProfile)
 	rg.PUT("/me/walker-profile", h.UpdateWalkerProfile)
 	rg.PUT("/me/walker-profile/accepting-bookings", h.SetAcceptingBookings)
+	rg.GET("/users/:id", h.GetUser)
 }
 
 func (h *Handler) GetMe(c *gin.Context) {
@@ -237,4 +241,27 @@ func (h *Handler) GetWalkerProfile(c *gin.Context) {
 	}
 
 	httpx.OK(c, newWalkerProfileResponse(w))
+}
+
+// GetUser is someone's public profile. A non-integer id is the same 404 as
+// an unknown one.
+func (h *Handler) GetUser(c *gin.Context) {
+	if _, ok := middleware.UserID(c); !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		httpx.Error(c, errUserNotFound())
+		return
+	}
+
+	p, err := h.service.GetPublic(c.Request.Context(), id)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newPublicProfileResponse(p))
 }
