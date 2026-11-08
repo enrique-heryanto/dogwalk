@@ -24,7 +24,7 @@ export function WalkerHero({ profile, walker, rating, price, bookHref }: WalkerH
       <UserAvatar name={profile.name} avatarUrl={profile.avatar_url} size="lg" />
       <div className="flex min-w-0 flex-col items-center gap-1">
         <h1 className="font-display text-3xl font-extrabold break-words">{profile.name}</h1>
-        <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-helper text-text-muted">
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-helper text-text-muted">
           {rating === undefined ? (
             <Skeleton className="h-4 w-24" />
           ) : rating.average_rating === null ? (
@@ -42,7 +42,7 @@ export function WalkerHero({ profile, walker, rating, price, bookHref }: WalkerH
             <MapPin className="size-4" aria-hidden="true" />
             Walks within {walker.service_radius_km} km
           </span>
-        </p>
+        </div>
       </div>
       <ButtonLink to={bookHref} className="w-full">
         Book · {formatRupiah(price)}
