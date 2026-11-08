@@ -7,6 +7,7 @@ import { paths } from '@/config/paths'
 import { isBookingNotFound, useBooking } from '@/features/bookings/api'
 import { BookingDetails } from '@/features/bookings/components/booking-details'
 import { BookingNotFound } from '@/features/bookings/components/booking-not-found'
+import { useContinuePayment } from '@/features/bookings/hooks/use-continue-payment'
 import { useMe } from '@/features/profile/api'
 import { isUnauthenticated } from '@/lib/api-client'
 import type { BookingListItem } from '@/types/api'
@@ -15,13 +16,21 @@ import { parseId } from '@/utils/route-params'
 // One booking, from either side of it: the pickup point on a map first, then
 // its details. Which side the caller is on comes from their id (/me) against
 // the booking's owner_id/walker_id, so the page waits for both.
+//
+// An unpaid booking's owner can continue payment from here. If it turns out
+// to be paid already (webhook still on its way), the payment-return page
+// takes over and waits for the confirmation.
 export default function BookingDetailRoute() {
   const id = parseId(useParams().id)
   const booking = useBooking(id)
   const me = useMe()
+  const payment = useContinuePayment(id)
 
   if ([booking, me].some((q) => isUnauthenticated(q.error))) {
     return <Navigate to={paths.login} replace />
+  }
+  if (payment.alreadyPaid && id !== null) {
+    return <Navigate to={`${paths.bookingPayment(id)}?result=success`} replace />
   }
 
   const notFound = id === null || isBookingNotFound(booking.error)
@@ -61,7 +70,7 @@ export default function BookingDetailRoute() {
                 point={{ latitude: b.latitude, longitude: b.longitude }}
                 label={b.address}
               />
-              <BookingDetails booking={b} userId={userId} />
+              <BookingDetails booking={b} userId={userId} payment={payment} />
             </div>
           )}
         </QueryState>

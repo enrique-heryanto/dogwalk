@@ -5,11 +5,11 @@ import { QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
-import { isBookingNotFound, useBooking, usePayBooking } from '@/features/bookings/api'
+import { isBookingNotFound, useBooking } from '@/features/bookings/api'
 import { BookingNotFound } from '@/features/bookings/components/booking-not-found'
 import { PaymentResult } from '@/features/bookings/components/payment-result'
-import { ApiError, isUnauthenticated } from '@/lib/api-client'
-import { genericErrorMessage } from '@/lib/form-errors'
+import { useContinuePayment } from '@/features/bookings/hooks/use-continue-payment'
+import { isUnauthenticated } from '@/lib/api-client'
 import { parseId } from '@/utils/route-params'
 
 // How long to keep polling for the payment webhook before saying it's slow.
@@ -23,15 +23,10 @@ const CONFIRM_TIMEOUT_MS = 60_000
 export default function PaymentReturnRoute() {
   const id = parseId(useParams().id)
   const [params] = useSearchParams()
-  // Pay said the payment went through but isn't confirmed yet.
-  const [alreadyPaid, setAlreadyPaid] = useState(false)
-  const confirming = params.get('result') === 'success' || alreadyPaid
+  const pay = useContinuePayment(id)
+  const confirming = params.get('result') === 'success' || pay.alreadyPaid
   const booking = useBooking(id, { poll: confirming })
   const timedOut = useTimeout(confirming, CONFIRM_TIMEOUT_MS)
-
-  const pay = usePayBooking()
-  const [payError, setPayError] = useState<string>()
-  const [redirecting, setRedirecting] = useState(false)
 
   // Once the payment's settled, the dashboard's list is stale.
   const { mutate } = useSWRConfig()
@@ -41,30 +36,6 @@ export default function PaymentReturnRoute() {
   }, [status, mutate])
 
   if (isUnauthenticated(booking.error)) return <Navigate to={paths.login} replace />
-
-  const onPay = async () => {
-    if (id === null) return
-    setPayError(undefined)
-    try {
-      const { checkout_url } = await pay.trigger(id)
-      if (checkout_url) {
-        setRedirecting(true)
-        window.location.assign(checkout_url)
-      }
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : undefined
-      if (code === 'payment_already_made') {
-        setAlreadyPaid(true)
-      } else if (code === 'booking_not_payable') {
-        // Its status moved on (paid, expired, cancelled): show that instead.
-        void booking.mutate()
-      } else if (code === 'payment_window_expired') {
-        setPayError('The time to pay for this walk has run out. Book it again to pick a new slot.')
-      } else {
-        setPayError(genericErrorMessage(error))
-      }
-    }
-  }
 
   const notFound = id === null || isBookingNotFound(booking.error)
 
@@ -83,9 +54,9 @@ export default function PaymentReturnRoute() {
               booking={data}
               confirming={confirming}
               timedOut={timedOut}
-              onPay={() => void onPay()}
-              paying={pay.isMutating || redirecting}
-              payError={payError}
+              onPay={pay.start}
+              paying={pay.paying}
+              payError={pay.error}
             />
           )}
         </QueryState>

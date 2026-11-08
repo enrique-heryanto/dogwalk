@@ -3,12 +3,29 @@ import { UserAvatar } from '@/components/user-avatar'
 import type { BookingListItem } from '@/types/api'
 import { formatRupiah, formatSlot, formatTime } from '@/utils/format'
 import { sideOf } from '../status'
+import { PaymentDue } from './payment-due'
 import { StatusBadge } from './status-badge'
+
+// Continue payment, wired by the route (see useContinuePayment).
+export type PaymentAction = {
+  start: () => void
+  paying: boolean
+  error: string | undefined
+}
 
 // Everything about one booking, read-only, worded from the caller's side of
 // it. Owns the page's h1 (the booking code). The route shows the pickup map
-// above it.
-export function BookingDetails({ booking, userId }: { booking: BookingListItem; userId: number }) {
+// above it. While it's unpaid, the owner also gets a countdown and Continue
+// payment.
+export function BookingDetails({
+  booking,
+  userId,
+  payment,
+}: {
+  booking: BookingListItem
+  userId: number
+  payment: PaymentAction
+}) {
   const { dog, owner, walker } = booking
   const isOwner = sideOf(booking, userId) === 'pet-owner'
   const other = isOwner ? walker : owner
@@ -17,6 +34,7 @@ export function BookingDetails({ booking, userId }: { booking: BookingListItem; 
   // Only useful until the walker enters it at pickup.
   const showStartCode =
     isOwner && booking.start_code !== null && (booking.status === 'pending' || booking.status === 'confirmed')
+  const showPayment = isOwner && booking.status === 'awaiting_payment'
 
   return (
     <div className="flex flex-col gap-4">
@@ -26,6 +44,17 @@ export function BookingDetails({ booking, userId }: { booking: BookingListItem; 
           <StatusBadge status={booking.status} />
         </div>
         <p className="font-bold">{title}</p>
+
+        {showPayment && (
+          <PaymentDue
+            walkerName={walker.name}
+            deadline={booking.payment_deadline_at}
+            total={booking.total_price}
+            onPay={payment.start}
+            paying={payment.paying}
+            error={payment.error}
+          />
+        )}
 
         {showStartCode && (
           <div className="flex items-center justify-between gap-4 rounded-2xl bg-apricot-soft p-4">
