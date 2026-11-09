@@ -16,6 +16,11 @@ Naming: `NNNNNN_short_name.up.sql` / `NNNNNN_short_name.down.sql`, six-digit zer
 | `000008_create_reviews_tables` | `reviews`, `dog_reviews` (+ per-reviewee / per-dog list indexes) |
 | `000009_add_bookings_review_flags` | `bookings.owner_reviewed_at` / `walker_reviewed_at` (+ partial "review due" indexes for the review gate) |
 | `000010_drop_users_role` | drops `users.role` (no account roles: a walker is any user with a walker profile) |
+| `000011_add_walker_profiles_location` | `postgis` extension; `walker_profiles.location`, a `geography` copy of the user's location backfilled from `users` (+ partial GiST index on bookable walkers) |
+
+`000011` needs PostGIS installed on the Postgres server (e.g. the `postgis/postgis`
+image, or `postgresql-16-postgis-3` on Ubuntu), and a superuser to run
+`CREATE EXTENSION postgis` the first time.
 
 `full_schema_reference.sql` is a reference-only dump of the end-state schema from
 `documentation/db.dbml` (not `NNNNNN`-named, so golang-migrate ignores it). It lists

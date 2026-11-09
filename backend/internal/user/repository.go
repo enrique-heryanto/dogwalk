@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jmoiron/sqlx"
+
+	"dogwalk/internal/platform/postgres"
 )
 
 var ErrProfileNotFound = errors.New("profile not found")
@@ -26,38 +26,21 @@ var (
 	ErrWalkerProfileNotFound = errors.New("walker profile not found")
 )
 
-// textArray scans a TEXT[] column into a []string. Before Go 1.27,
-// database/sql can't: pgx's stdlib driver hands it the array's text form,
-// which only a pgtype.Map knows how to decode. A Map caches plans in plain
-// maps, so the shared one is guarded by a mutex.
-type textArray []string
-
-var (
-	arrayTypesMu sync.Mutex
-	arrayTypes   = pgtype.NewMap()
-)
-
-func (a *textArray) Scan(src any) error {
-	arrayTypesMu.Lock()
-	defer arrayTypesMu.Unlock()
-	return arrayTypes.SQLScanner((*[]string)(a)).Scan(src)
-}
-
 // walkerProfileRow is what a walker_profiles row scans into: WalkerProfile's
-// []string fields can't be scan targets themselves (see textArray).
+// []string fields can't be scan targets themselves (see postgres.TextArray).
 type walkerProfileRow struct {
-	UserID                int64     `db:"user_id"`
-	ServiceRadiusKm       int       `db:"service_radius_km"`
-	AcceptedSizes         textArray `db:"accepted_sizes"`
-	AcceptedEnergyLevels  textArray `db:"accepted_energy_levels"`
-	HandledLeashBehaviors textArray `db:"handled_leash_behaviors"`
-	HandledTemperaments   textArray `db:"handled_temperaments"`
-	AcceptedAgeGroups     textArray `db:"accepted_age_groups"`
-	HandlesReactiveDogs   bool      `db:"handles_reactive_dogs"`
-	HandlesEscapeArtists  bool      `db:"handles_escape_artists"`
-	AcceptingBookings     bool      `db:"accepting_bookings"`
-	CreatedAt             time.Time `db:"created_at"`
-	UpdatedAt             time.Time `db:"updated_at"`
+	UserID                int64              `db:"user_id"`
+	ServiceRadiusKm       int                `db:"service_radius_km"`
+	AcceptedSizes         postgres.TextArray `db:"accepted_sizes"`
+	AcceptedEnergyLevels  postgres.TextArray `db:"accepted_energy_levels"`
+	HandledLeashBehaviors postgres.TextArray `db:"handled_leash_behaviors"`
+	HandledTemperaments   postgres.TextArray `db:"handled_temperaments"`
+	AcceptedAgeGroups     postgres.TextArray `db:"accepted_age_groups"`
+	HandlesReactiveDogs   bool               `db:"handles_reactive_dogs"`
+	HandlesEscapeArtists  bool               `db:"handles_escape_artists"`
+	AcceptingBookings     bool               `db:"accepting_bookings"`
+	CreatedAt             time.Time          `db:"created_at"`
+	UpdatedAt             time.Time          `db:"updated_at"`
 }
 
 func (r walkerProfileRow) walkerProfile() WalkerProfile {
@@ -78,6 +61,11 @@ func (r walkerProfileRow) walkerProfile() WalkerProfile {
 		UpdatedAt:         r.UpdatedAt,
 	}
 }
+
+// usersPoint is the location of the users row aliased u, as the PostGIS point
+// walker_profiles.location holds a copy of. Every write of that column derives
+// it through this one expression. ST_MakePoint is (x, y): longitude first.
+const usersPoint = `ST_SetSRID(ST_MakePoint(u.longitude::float8, u.latitude::float8), 4326)::geography`
 
 type sqlxRepository struct {
 	db *sqlx.DB
@@ -106,17 +94,16 @@ func (r *sqlxRepository) GetByID(ctx context.Context, id int64) (Profile, error)
 }
 
 func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profile, error) {
-	if params.Address != nil {
-		return r.update(ctx, r.db, params)
-	}
-
-	// Clearing the location must not leave a walker profile without one.
-	// The check can't share a statement with the lock: a statement that waits
-	// on CreateWalkerProfile's FOR SHARE still reads with the snapshot it
-	// started with, so it would miss the profile that insert just committed.
-	// Locking first and checking in a later statement (READ COMMITTED takes a
-	// new snapshot) sees it. A CreateWalkerProfile arriving after the lock
-	// waits for this commit and then finds no location.
+	// A walker profile depends on the location both ways: clearing it must not
+	// leave a profile without one, and setting it must refresh the profile's
+	// copy (walker_profiles.location). Neither can share a statement with the
+	// lock: a statement that waits on CreateWalkerProfile's FOR SHARE still
+	// reads with the snapshot it started with, so it would miss the profile
+	// that insert just committed - clearing would pass the check, setting would
+	// leave the new profile's copy stale. Locking first and reading
+	// walker_profiles in a later statement (READ COMMITTED takes a new
+	// snapshot) sees it. A CreateWalkerProfile arriving after the lock waits for
+	// this commit, then finds the location as this transaction left it.
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return Profile{}, err
@@ -131,20 +118,38 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profi
 		return Profile{}, err
 	}
 
-	var hasWalkerProfile bool
-	if err := tx.GetContext(ctx, &hasWalkerProfile,
-		`SELECT EXISTS (SELECT 1 FROM walker_profiles WHERE user_id = $1)`, params.UserID,
-	); err != nil {
-		return Profile{}, err
-	}
-	if hasWalkerProfile {
-		return Profile{}, ErrLocationRequired
+	if params.Address == nil {
+		var hasWalkerProfile bool
+		if err := tx.GetContext(ctx, &hasWalkerProfile,
+			`SELECT EXISTS (SELECT 1 FROM walker_profiles WHERE user_id = $1)`, params.UserID,
+		); err != nil {
+			return Profile{}, err
+		}
+		if hasWalkerProfile {
+			return Profile{}, ErrLocationRequired
+		}
 	}
 
 	p, err := r.update(ctx, tx, params)
 	if err != nil {
 		return Profile{}, err
 	}
+
+	if params.Address != nil {
+		// Copies the location just written (this transaction reads its own
+		// update); a user without a walker profile matches no row. updated_at
+		// stays: none of the profile's own fields changed.
+		const syncQuery = `
+			UPDATE walker_profiles AS wp
+			SET location = ` + usersPoint + `
+			FROM users AS u
+			WHERE u.id = wp.user_id AND u.id = $1
+		`
+		if _, err := tx.ExecContext(ctx, syncQuery, params.UserID); err != nil {
+			return Profile{}, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return Profile{}, err
 	}
@@ -152,9 +157,9 @@ func (r *sqlxRepository) Update(ctx context.Context, params UpdateParams) (Profi
 	return p, nil
 }
 
-// update writes the editable columns through q, the pool or Update's
-// transaction. email and avatar_path aren't inputs here, so they're the only
-// columns worth reading back; the rest come from params.
+// update writes the editable columns through Update's transaction. email and
+// avatar_path aren't inputs here, so they're the only columns worth reading
+// back; the rest come from params.
 func (r *sqlxRepository) update(ctx context.Context, q sqlx.QueryerContext, params UpdateParams) (Profile, error) {
 	const query = `
 		UPDATE users
@@ -236,7 +241,9 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 	// user without a location inserts nothing. FOR SHARE holds the users row
 	// until commit: clearing the location (PUT /me) must lock that row too, so
 	// it either waits for this insert and then sees the profile, or commits
-	// first and this re-checks the WHERE against the cleared row.
+	// first and this re-checks the WHERE against the cleared row. Changing the
+	// location takes the same lock, so location (the profile's copy of it) is
+	// read from the row as it is at commit, never a version about to change.
 	//
 	// A users row that doesn't exist also inserts nothing; with no account
 	// deletion that only happens for a token outliving its user, and reporting
@@ -246,11 +253,13 @@ func (r *sqlxRepository) CreateWalkerProfile(ctx context.Context, w NewWalkerPro
 			user_id, service_radius_km,
 			accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
 			handled_temperaments, accepted_age_groups,
-			handles_reactive_dogs, handles_escape_artists, accepting_bookings
+			handles_reactive_dogs, handles_escape_artists, accepting_bookings,
+			location
 		)
-		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10
-		FROM users
-		WHERE id = $1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+		SELECT u.id, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+		       ` + usersPoint + `
+		FROM users AS u
+		WHERE u.id = $1 AND u.latitude IS NOT NULL AND u.longitude IS NOT NULL
 		FOR SHARE
 		RETURNING created_at, updated_at
 	`
@@ -375,17 +384,17 @@ func (r *sqlxRepository) GetWalkerProfile(ctx context.Context, userID int64) (Wa
 // publicProfileRow is a users row with its walker_profiles row LEFT JOINed
 // on: the walker columns are all NULL when there's no bookable profile.
 type publicProfileRow struct {
-	ID                    int64     `db:"id"`
-	Name                  string    `db:"name"`
-	AvatarPath            *string   `db:"avatar_path"`
-	ServiceRadiusKm       *int      `db:"service_radius_km"`
-	AcceptedSizes         textArray `db:"accepted_sizes"`
-	AcceptedEnergyLevels  textArray `db:"accepted_energy_levels"`
-	HandledLeashBehaviors textArray `db:"handled_leash_behaviors"`
-	HandledTemperaments   textArray `db:"handled_temperaments"`
-	AcceptedAgeGroups     textArray `db:"accepted_age_groups"`
-	HandlesReactiveDogs   *bool     `db:"handles_reactive_dogs"`
-	HandlesEscapeArtists  *bool     `db:"handles_escape_artists"`
+	ID                    int64              `db:"id"`
+	Name                  string             `db:"name"`
+	AvatarPath            *string            `db:"avatar_path"`
+	ServiceRadiusKm       *int               `db:"service_radius_km"`
+	AcceptedSizes         postgres.TextArray `db:"accepted_sizes"`
+	AcceptedEnergyLevels  postgres.TextArray `db:"accepted_energy_levels"`
+	HandledLeashBehaviors postgres.TextArray `db:"handled_leash_behaviors"`
+	HandledTemperaments   postgres.TextArray `db:"handled_temperaments"`
+	AcceptedAgeGroups     postgres.TextArray `db:"accepted_age_groups"`
+	HandlesReactiveDogs   *bool              `db:"handles_reactive_dogs"`
+	HandlesEscapeArtists  *bool              `db:"handles_escape_artists"`
 }
 
 // GetPublicProfile reads a user's public fields plus their walker profile,

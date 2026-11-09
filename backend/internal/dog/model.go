@@ -2,14 +2,6 @@ package dog
 
 import "time"
 
-// Age groups derived from BirthDate for matchmaking. Never stored: a dog
-// moves between groups as it ages, so it's always computed from "now".
-const (
-	AgeGroupYoung  = "young"  // under 3 years
-	AgeGroupAdult  = "adult"  // 3-7 years
-	AgeGroupSenior = "senior" // 8 years and over
-)
-
 // Attributes are the owner-editable fields of a dog, shared by create and
 // update so both write the exact same set of columns. The enum-like string
 // fields (Sex, Size, EnergyLevel, LeashBehavior, Temperament) are validated
@@ -30,27 +22,6 @@ type Attributes struct {
 	SpecialNeeds       string    `db:"special_needs"`
 	VaccinationInfo    string    `db:"vaccination_info"`
 	OtherNotes         string    `db:"other_notes"`
-}
-
-// AgeGroup buckets the dog's age in whole years as of now.
-// Currently unused
-func (a Attributes) AgeGroup(now time.Time) string {
-	switch age := ageInYears(a.BirthDate, now); {
-	case age < 3:
-		return AgeGroupYoung
-	case age < 8:
-		return AgeGroupAdult
-	default:
-		return AgeGroupSenior
-	}
-}
-
-func ageInYears(birth, now time.Time) int {
-	years := now.Year() - birth.Year()
-	if now.Month() < birth.Month() || (now.Month() == birth.Month() && now.Day() < birth.Day()) {
-		years--
-	}
-	return years
 }
 
 // Dog is an active (not soft-deleted) dogs row. AvatarPath is relative to

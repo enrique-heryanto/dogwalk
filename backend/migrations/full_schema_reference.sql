@@ -5,8 +5,9 @@
 -- Deviations from db.dbml, per project decision:
 --   * All enum columns (booking_status, payment_status)
 --     are plain TEXT. Valid-value checks are enforced in the application, not the DB.
---   * latitude/longitude are plain NUMERIC for now (PostGIS geometry types may replace
---     these later).
+--   * latitude/longitude are plain NUMERIC (users, bookings). walker_profiles adds a
+--     PostGIS geography copy of its user's location (needs the postgis extension), so
+--     matchmaking can search one table through a spatial index.
 --   * Every string column is TEXT (db.dbml's varchar is ignored). No length limits in
 --     the DB — character limits are validated in the application.
 --   * No column defaults except timestamp DEFAULT now(). Status/flag defaults from
@@ -41,7 +42,9 @@ CREATE TABLE users (
 
 -- One optional row per user: the walker side of an account. The service area is
 -- a service_radius_km circle around users.latitude/longitude; there is no separate
--- walker location.
+-- walker location (location below is a copy of it, not a second one).
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 CREATE TABLE walker_profiles (
     user_id                 BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     service_radius_km       INT NOT NULL,          -- 1-50, checked in app
@@ -57,9 +60,17 @@ CREATE TABLE walker_profiles (
 
     accepting_bookings      BOOLEAN NOT NULL,      -- walker's on/off switch; false = can't be booked
 
+    -- copy of users.latitude/longitude, written by the app in the same transaction
+    -- as the users row; never set on its own
+    location                geography(Point, 4326) NOT NULL,
+
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Nearest-first matchmaking search over bookable walkers only.
+CREATE INDEX walker_profiles_location_idx ON walker_profiles USING gist (location)
+    WHERE accepting_bookings;
 
 CREATE TABLE dogs (
     id                    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

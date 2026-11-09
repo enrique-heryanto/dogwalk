@@ -58,7 +58,7 @@ func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
 // waits for a booking already past this check to commit.
 func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker, error) {
 	const query = `
-		SELECT u.id, u.latitude, u.longitude, wp.accepting_bookings
+		SELECT u.id, u.latitude, u.longitude, wp.service_radius_km, wp.accepting_bookings
 		FROM users AS u
 		JOIN walker_profiles AS wp ON wp.user_id = u.id
 		WHERE u.id = $1
@@ -84,26 +84,49 @@ func (r *sqlxRepository) DogBusy(ctx context.Context, dogID int64, slot Slot, cu
 	return r.slotHeld(ctx, "dog_id", dogID, slot, cutoffs)
 }
 
-// slotHeld reports whether a live booking on column = id overlaps slot. A
-// booking is live while it's awaiting payment or awaiting the walker and
-// that window (per cutoffs) hasn't lapsed, and from confirmed until the walk
-// is over. The deadlines are compared here rather than relying on the
-// expiry worker, so a lapsed hold frees the slot immediately.
+// liveOverlap matches a booking that holds its slot and overlaps the one in
+// $2 (start) .. $3 (end), with the HoldCutoffs in $4 (pending) and $5
+// (unpaid); $1 is left to the caller's id filter. A booking is live while
+// it's awaiting payment or awaiting the walker and that window hasn't lapsed,
+// and from confirmed until the walk is over. The deadlines are compared here
+// rather than relying on the expiry worker, so a lapsed hold frees the slot
+// immediately. The status list matches the partial bookings_*_active_idx
+// indexes, so they apply.
+const liveOverlap = `
+	status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress')
+	AND scheduled_at < $3
+	AND scheduled_at + make_interval(mins => duration_minutes) > $2
+	AND (
+	      (status = 'awaiting_payment' AND payment_deadline_at > $5)
+	   OR (status = 'pending' AND acceptance_deadline_at > $4)
+	   OR status IN ('confirmed', 'in_progress')
+	)
+`
+
+// BusyWalkers is WalkerBusy for many walkers at once: the ones among
+// walkerIDs that a live booking holds during slot.
+func (r *sqlxRepository) BusyWalkers(ctx context.Context, walkerIDs []int64, slot Slot, cutoffs HoldCutoffs) ([]int64, error) {
+	const query = `
+		SELECT DISTINCT walker_id FROM bookings
+		WHERE walker_id = ANY($1) AND ` + liveOverlap
+
+	var busy []int64
+	if err := sqlx.SelectContext(ctx, r.ext(ctx), &busy, query, walkerIDs, slot.Start, slot.End, cutoffs.Pending, cutoffs.Unpaid); err != nil {
+		return nil, err
+	}
+
+	return busy, nil
+}
+
+// slotHeld reports whether a live booking (see liveOverlap) on column = id
+// overlaps slot.
 //
 // column is always one of the two literals above, never caller input.
 func (r *sqlxRepository) slotHeld(ctx context.Context, column string, id int64, slot Slot, cutoffs HoldCutoffs) (bool, error) {
 	query := `
 		SELECT EXISTS (
 			SELECT 1 FROM bookings
-			WHERE ` + column + ` = $1
-			  AND status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress')
-			  AND scheduled_at < $3
-			  AND scheduled_at + make_interval(mins => duration_minutes) > $2
-			  AND (
-			        (status = 'awaiting_payment' AND payment_deadline_at > $5)
-			     OR (status = 'pending' AND acceptance_deadline_at > $4)
-			     OR status IN ('confirmed', 'in_progress')
-			  )
+			WHERE ` + column + ` = $1 AND ` + liveOverlap + `
 		)
 	`
 

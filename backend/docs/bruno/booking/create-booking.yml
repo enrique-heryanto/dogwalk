@@ -42,8 +42,8 @@ docs: |
   - `walker_id`, `dog_id` - required; the dog must be the caller's, active.
   - `scheduled_at` - RFC 3339; on a :00/:30 boundary, at least 60 minutes
     from now, at most 7 days ahead.
-  - `address`, `latitude`, `longitude` - pickup point, required. The walker
-    must be within 10 km of it.
+  - `address`, `latitude`, `longitude` - pickup point, required. It must be
+    within the walker's `service_radius_km` of their location.
   - `instructions` - optional, max 2000 chars.
 
   ## Success `201`
@@ -93,7 +93,8 @@ docs: |
     walker has no walker profile.
   - `409 walker_not_accepting_bookings` - walker has switched
     `accepting_bookings` off on their walker profile.
-  - `409 walker_out_of_range` - walker is more than 10 km from the pickup point.
+  - `409 walker_out_of_range` - pickup point is outside the walker's
+    `service_radius_km`.
   - `409 walker_unavailable` - an overlapping booking already holds this
     walker (someone booked them since the list loaded). Go back to the list.
   - `409 dog_already_booked` - this dog already has an overlapping walk.

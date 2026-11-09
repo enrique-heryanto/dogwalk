@@ -9,6 +9,11 @@
 // latitude, longitude - set together or cleared together; it can't be
 // cleared while a walker profile exists).
 //
+// walker_profiles.location is a PostGIS copy of the users row's location,
+// there for matchmaking's spatial index. users stays the source: this package
+// is the only writer of either, and every write that sets the users location
+// (or creates a profile) also writes the copy, in the same transaction.
+//
 // Routes (all behind middleware.Auth): GET/PUT /api/v1/me,
 // POST/DELETE /api/v1/me/avatar, GET/POST/PUT /api/v1/me/walker-profile,
 // PUT /api/v1/me/walker-profile/accepting-bookings, and GET /api/v1/users/:id

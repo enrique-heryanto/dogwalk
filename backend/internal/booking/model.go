@@ -109,10 +109,12 @@ type NewBooking struct {
 
 // Walker is the slice of a walker's users and walker_profiles rows a booking
 // needs. The location is nil for a walker who hasn't finished their profile.
+// ServiceRadiusKm is how far from that location they'll pick a dog up.
 type Walker struct {
 	ID                int64    `db:"id"`
 	Latitude          *float64 `db:"latitude"`
 	Longitude         *float64 `db:"longitude"`
+	ServiceRadiusKm   int      `db:"service_radius_km"`
 	AcceptingBookings bool     `db:"accepting_bookings"`
 }
 

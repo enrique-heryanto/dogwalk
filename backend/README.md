@@ -158,7 +158,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `auth` | users (credentials) | ST16 |
 | `user` | users (profile) | ST13, ST14 |
 | `dog` | dogs | ST13 |
-| `matchmaking` | read-only: users, bookings, reviews | ST02 |
+| `matchmaking` | read-only: walker_profiles, users, dogs | ST02 |
 | `booking` | bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
 | `payment` | payments | Should-have |
 | `chat` | messages | ST09, ST10 |
@@ -207,9 +207,10 @@ actual cross-domain wiring in this app:
   are review's columns; booking only reads them back into its responses.
 - `user` gets a user's aggregated rating from `review` through another
   consumer-declared interface, for public profiles.
-- `matchmaking` doesn't call any other domain at all — it queries the `users`,
-  `bookings` and `reviews` tables directly (read-only) since it owns no table of
-  its own.
+- `matchmaking` owns no table: it reads `walker_profiles`, `users` and `dogs`
+  directly (read-only), and declares an `AvailabilityChecker` interface,
+  implemented by `booking`, for which walkers are already booked for the slot —
+  so search and booking can't disagree on what holds a walker's time.
 - `chat` and `notification` don't call each other, but both push messages out through
   the same `realtime.Publisher` interface implemented by `internal/realtime`'s hub.
 

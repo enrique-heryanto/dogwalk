@@ -33,9 +33,11 @@ type WalkerAttributes struct {
 
 // WalkerProfile is a walker_profiles row, one-to-one with users. It has no
 // location of its own: the service area is ServiceRadiusKm around the user's
-// latitude/longitude. AcceptingBookings is the walker's own switch for
-// whether they can be booked at all. Its list fields can't be scanned into
-// directly; the repository reads rows through walkerProfileRow.
+// latitude/longitude; the row's location column is only a copy of that, kept
+// for matchmaking's spatial index and never read back here. AcceptingBookings
+// is the walker's own switch for whether they can be booked at all. Its list
+// fields can't be scanned into directly; the repository reads rows through
+// walkerProfileRow.
 type WalkerProfile struct {
 	UserID int64 `db:"user_id"`
 	WalkerAttributes

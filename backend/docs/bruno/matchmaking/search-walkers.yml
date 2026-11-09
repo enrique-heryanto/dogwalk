@@ -1,0 +1,55 @@
+info:
+  name: Search Walkers
+  type: http
+  seq: 1
+
+http:
+  url: "{{base_url}}/api/v1/walkers?dog_id={{dog_id}}&lat=-6.2297&lng=106.8295&scheduled_at=2026-11-10T03:00:00Z"
+  method: GET
+
+docs: |
+  # Search Walkers
+
+  The matchmaking list (ST02): the 20 walkers who fit one of the caller's
+  dogs best, for a walk from the pickup point at `scheduled_at`. Pick one and
+  book them with Create Booking.
+
+  Listed: walkers accepting bookings (never the caller) whose
+  `service_radius_km` covers the pickup point and who are free for the dog's
+  whole walk. Nothing about the dog filters anyone out: the 500 nearest are
+  scored on how well their profile covers the dog, best first (ties: nearest
+  first).
+
+  ## Query
+  - `dog_id` - required; the caller's active dog.
+  - `lat`, `lng` - required, the pickup point.
+  - `scheduled_at` - required, RFC 3339; same rules as Create Booking
+    (:00/:30, 60 min to 7 days ahead). URL-encode a `+07:00` offset as
+    `%2B07:00`.
+
+  ## Success `200`
+  ```json
+  {
+    "data": [
+      {
+        "id": 6,
+        "name": "Fajar Nugroho",
+        "avatar_url": null,
+        "distance_km": 2.8,
+        "match_score": 89,
+        "mismatches": ["temperament"]
+      }
+    ]
+  }
+  ```
+  `match_score` is 0-100. `mismatches` lists the dog fields the walker
+  doesn't cover (`size`, `is_reactive`, `is_escape_artist`, `energy_level`,
+  `leash_behavior`, `age_group`, `temperament`). `data` is `[]` when nobody
+  qualifies.
+
+  ## Errors
+  - `404 dog_not_found` - not the caller's dog, or deleted.
+  - `422 validation_failed` - missing/out-of-range params.
+  - `422 invalid_schedule` - off the :00/:30 grid, too soon or too far ahead.
+  - `400 malformed_request` - non-numeric params, non-RFC 3339 time.
+  - `401 unauthenticated`

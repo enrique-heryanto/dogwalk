@@ -30,6 +30,7 @@ accept/reject: its walker), that's decided by the booking's `owner_id` /
 | DELETE | `/dogs/:id` | cookie | 204 |
 | POST | `/dogs/:id/avatar` | cookie | 200 |
 | DELETE | `/dogs/:id/avatar` | cookie | 200 |
+| GET | `/walkers` | cookie | 200 |
 | POST | `/bookings` | cookie | 201 |
 | GET | `/bookings` | cookie | 200 |
 | GET | `/bookings/:id` | cookie | 200 |
@@ -366,8 +367,8 @@ All routes: auth required. Operate on the caller only.
 A walker profile is optional and one-to-one with the user: nobody has one
 after registering, and a user creates at most one. **Having one is what
 makes a user a walker** (there are no account roles; the same account keeps
-booking walks for its own dogs). It holds what walker matchmaking filters
-on, plus `accepting_bookings`, the walker's on/off switch.
+booking walks for its own dogs). It holds what [walker search](#6-walker-search)
+scores walkers on, plus `accepting_bookings`, the walker's on/off switch.
 
 A walker can only be booked while they have a walker profile **and**
 `accepting_bookings` is `true`: `POST /bookings` returns `404
@@ -402,25 +403,26 @@ cleared while the walker profile exists.
 }
 ```
 
-Each list field corresponds to a dog field (§5): matchmaking keeps a walker
-when the dog's value is in the walker's list. `handled_temperaments` only
-affects ranking, never filters a walker out, so it may be empty.
-`handles_reactive_dogs` / `handles_escape_artists` only matter when the dog
-is reactive / an escape artist.
+Each field corresponds to a dog field (§5). [Walker search](#6-walker-search)
+only filters on the service area; every dog field is scored with partial
+credit, so a walker who doesn't cover one is still listed, ranked lower.
+`handled_temperaments` may be empty. `handles_reactive_dogs` /
+`handles_escape_artists` only count when the dog is reactive / an escape
+artist.
 
-| Walker field | Dog field | Matchmaking use |
+| Walker field | Dog field | Search use |
 |---|---|---|
-| `service_radius_km` (around the user's location from `/me`) | booking pickup point | Filter: pickup within the walker's radius |
-| `accepted_sizes` | `size` | Filter |
-| `accepted_energy_levels` | `energy_level` | Filter |
-| `handled_leash_behaviors` | `leash_behavior` | Filter |
-| `accepted_age_groups` | age group from `birth_date` | Filter |
-| `handles_reactive_dogs` | `is_reactive` | Filter, only when the dog is reactive |
-| `handles_escape_artists` | `is_escape_artist` | Filter, only when the dog is one |
-| `handled_temperaments` | `temperament` | Ranking only |
+| `service_radius_km` (around the user's location from `/me`) | pickup point | Filter: pickup within the walker's radius (booking enforces it too) |
+| `accepted_sizes` | `size` | Score, weight 3 |
+| `handles_reactive_dogs` | `is_reactive` | Score, weight 3, only when the dog is reactive |
+| `handles_escape_artists` | `is_escape_artist` | Score, weight 2, only when the dog is one |
+| `accepted_energy_levels` | `energy_level` | Score, weight 2 |
+| `handled_leash_behaviors` | `leash_behavior` | Score, weight 2 |
+| `accepted_age_groups` | age group from `birth_date` | Score, weight 1 |
+| `handled_temperaments` | `temperament` | Score, weight 1 |
 
-These are search filters, not booking rules: creating a booking doesn't
-re-check them (the walker can still reject the booking).
+The dog fields aren't booking rules: creating a booking doesn't re-check
+them (the walker can still reject the booking). The service radius is.
 
 ### Walker profile request body (create and update)
 
@@ -739,7 +741,86 @@ bad image on a missing dog reports the image error.
 
 ---
 
-## 6. Bookings
+## 6. Walker search
+
+### GET `/walkers`
+
+The matchmaking list (ST02): the walkers who fit one of the caller's dogs
+best, for a walk from a pickup point at a time. Auth required.
+
+A walker is listed when all of these hold:
+- they have a [walker profile](#4-walker-profile-mewalker-profile) with
+  `accepting_bookings` on, and aren't the caller;
+- the pickup point is within their `service_radius_km` of their location
+  (the same rule `POST /bookings` enforces);
+- no live booking holds them during the dog's walk
+  (`scheduled_at` + the dog's `avg_walk_time_minutes`), the same check that
+  makes `POST /bookings` return `walker_unavailable`.
+
+Nothing about the dog filters walkers out. The 500 nearest walkers who pass
+are scored on how well their profile covers the dog (weights in
+[§4](#4-walker-profile-mewalker-profile)), and the 20 best come back:
+highest `match_score` first, then nearest. In a dense area, walkers past
+the nearest 500 aren't considered.
+
+**Query**
+
+| Param | Type | Rules |
+|---|---|---|
+| `dog_id` | integer | required, > 0; must be the caller's active dog |
+| `lat` | number | required, −90 … 90 |
+| `lng` | number | required, −180 … 180 |
+| `scheduled_at` | string | required, RFC 3339 (bad format → 400); same grid/range rules as [`POST /bookings`](#post-bookings) (→ 422 `invalid_schedule`). URL-encode a `+hh:mm` offset as `%2B` |
+
+```
+GET /api/v1/walkers?dog_id=3&lat=-6.2297&lng=106.8295&scheduled_at=2026-11-10T03:00:00Z
+```
+
+**200 OK**
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "name": "Ana Wijaya",
+      "avatar_url": null,
+      "distance_km": 2.3,
+      "match_score": 100,
+      "mismatches": []
+    },
+    {
+      "id": 6,
+      "name": "Fajar Nugroho",
+      "avatar_url": "/uploads/avatars/9f3c.jpg",
+      "distance_km": 2.8,
+      "match_score": 89,
+      "mismatches": ["temperament"]
+    }
+  ]
+}
+```
+
+- `distance_km` — walker's location to the pickup point, rounded to 0.1 km.
+- `match_score` — 0 … 100: the share of the applicable weight the walker
+  covers, rounded.
+- `mismatches` — the dog fields the walker doesn't cover, from `size`,
+  `is_reactive`, `is_escape_artist`, `energy_level`, `leash_behavior`,
+  `age_group`, `temperament`, in that order; `[]` for a full match.
+- `data` is `[]` when nobody qualifies.
+
+**Errors**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 400 | `malformed_request` | Non-numeric `dog_id`/`lat`/`lng`, non-RFC 3339 `scheduled_at` |
+| 422 | `validation_failed` | Query rules above (has `details`) |
+| 422 | `invalid_schedule` | Same messages as `POST /bookings` (no `details`) |
+| 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
+| 500 | `dog_read_failed`, `walker_search_failed`, `walker_availability_failed` | |
+
+## 7. Bookings
 
 ### Lifecycle
 
@@ -761,7 +842,7 @@ booking there yet.
 | Walker acceptance window | 20 min from payment (`acceptance_deadline_at`) |
 | `scheduled_at` grid | on `:00` or `:30` |
 | `scheduled_at` range | ≥ 60 min from now, ≤ 7 days from now |
-| Max walker ↔ pickup distance | 10 km |
+| Walker ↔ pickup distance | within the walker's `service_radius_km` (≤ 50 km) |
 | Walk length | dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes` |
 
 ### Visibility
@@ -889,7 +970,7 @@ After paying, the provider redirects to
 | 404 | `dog_not_found` | Dog isn't the caller's, or was deleted |
 | 404 | `walker_not_found` | No such user, or they have no walker profile or no location set |
 | 409 | `walker_not_accepting_bookings` | Walker has `accepting_bookings` off |
-| 409 | `walker_out_of_range` | Walker is more than 10 km from the pickup point |
+| 409 | `walker_out_of_range` | Pickup point is outside the walker's `service_radius_km` |
 | 409 | `walker_unavailable` | Walker already has an overlapping held/confirmed booking |
 | 409 | `dog_already_booked` | This dog already has an overlapping booking |
 | 500 | `booking_create_failed`, `dog_read_failed`, `review_check_failed` | |
@@ -1020,7 +1101,7 @@ Declines a paid booking; the owner is refunded. No request body.
 
 ---
 
-## 7. Reviews
+## 8. Reviews
 
 Post-walk reviews are mandatory (ST11, ST12). Once a booking is `completed`,
 the owner reviews the walker, and the walker reviews the owner **and the dog**
@@ -1193,7 +1274,7 @@ Paging (`limit`, `before`) and `summary` work the same as
 
 ---
 
-## 8. Payment webhook (server-to-server)
+## 9. Payment webhook (server-to-server)
 
 ### POST `/webhooks/payments/:provider`
 
@@ -1226,7 +1307,7 @@ by the provider's signature. Only `stripe` is registered today
 
 ---
 
-## 9. Static files
+## 10. Static files
 
 ### GET `/uploads/<path>`
 
@@ -1239,7 +1320,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 | `code` | Status | Endpoints |
 |---|---|---|
-| `malformed_request` | 400 | Any JSON or multipart body route, review list query |
+| `malformed_request` | 400 | Any JSON or multipart body route, review list query, walker search |
 | `webhook_too_large` | 400 | Webhook |
 | `malformed_webhook` | 400 | Webhook |
 | `invalid_signature` | 400 | Webhook |
@@ -1248,7 +1329,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
 | `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |
-| `dog_not_found` | 404 | `/dogs/:id*` (incl. `GET /dogs/:id/reviews`), booking create |
+| `dog_not_found` | 404 | `/dogs/:id*` (incl. `GET /dogs/:id/reviews`), booking create, walker search |
 | `booking_not_found` | 404 | `/bookings/:id*` |
 | `user_not_found` | 404 | `GET /users/:id`, `GET /users/:id/reviews` |
 | `walker_not_found` | 404 | Booking create |
@@ -1271,9 +1352,9 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `booking_not_cancellable` | 409 | Cancel |
 | `booking_not_pending` | 409 | Accept, reject |
 | `acceptance_window_expired` | 409 | Accept, reject |
-| `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review lists) (has `details`) |
+| `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review lists, walker search) (has `details`) |
 | `self_booking` | 422 | Booking create |
-| `invalid_schedule` | 422 | Booking create |
+| `invalid_schedule` | 422 | Booking create, walker search |
 | `location_incomplete` | 422 | `PUT /me` |
 | `avatar_required` | 422 | Avatar uploads |
 | `avatar_too_large` | 422 | Avatar uploads |

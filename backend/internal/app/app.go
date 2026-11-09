@@ -9,6 +9,7 @@ import (
 	"dogwalk/internal/booking"
 	"dogwalk/internal/config"
 	"dogwalk/internal/dog"
+	"dogwalk/internal/matchmaking"
 	"dogwalk/internal/middleware"
 	"dogwalk/internal/notification"
 	"dogwalk/internal/payment"
@@ -24,12 +25,13 @@ import (
 // Services are the domain services, built once and shared by the API
 // (Wire) and the worker process (Jobs).
 type Services struct {
-	Auth    *auth.Service
-	User    *user.Service
-	Dog     *dog.Service
-	Payment *payment.Service
-	Booking *booking.Service
-	Review  *review.Service
+	Auth        *auth.Service
+	User        *user.Service
+	Dog         *dog.Service
+	Payment     *payment.Service
+	Booking     *booking.Service
+	Review      *review.Service
+	Matchmaking *matchmaking.Service
 }
 
 // WireServices builds every domain service and satisfies the interfaces they
@@ -63,13 +65,16 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Clock:    clock.Real{},
 	})
 
+	matchmakingService := matchmaking.NewService(matchmaking.NewRepository(db), bookingService, clock.Real{})
+
 	return Services{
-		Auth:    authService,
-		User:    userService,
-		Dog:     dogService,
-		Payment: paymentService,
-		Booking: bookingService,
-		Review:  reviewService,
+		Auth:        authService,
+		User:        userService,
+		Dog:         dogService,
+		Payment:     paymentService,
+		Booking:     bookingService,
+		Review:      reviewService,
+		Matchmaking: matchmakingService,
 	}
 }
 
@@ -90,6 +95,7 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 	dog.NewHandler(s.Dog).RegisterRoutes(authed)
 	booking.NewHandler(s.Booking).RegisterRoutes(authed)
 	review.NewHandler(s.Review).RegisterRoutes(authed)
+	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
 }
 
 // Jobs are the scheduled jobs cmd/worker runs.

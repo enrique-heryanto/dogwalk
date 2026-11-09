@@ -31,10 +31,12 @@ const (
 	paymentConfirmGrace = 2 * time.Minute
 	// acceptanceWindow is how long the walker has to answer a paid booking (ST04).
 	acceptanceWindow = 20 * time.Minute
-	// maxPickupDistanceKm is the farthest a walker can be from the pickup
-	// point. Matchmaking must use the same radius, or it lists walkers this
-	// rejects.
-	maxPickupDistanceKm = 10.0
+	// maxPickupDistanceKm caps the walker's own service_radius_km, the
+	// distance that decides whether they can take a booking. It's the largest
+	// radius a walker profile accepts (user's max=50), so it only bites on a
+	// row saved before that rule. Matchmaking applies the same radius, or it
+	// would list walkers this rejects.
+	maxPickupDistanceKm = 50.0
 
 	bookingCodeLength   = 8
 	bookingCodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -61,6 +63,7 @@ const (
 type Repository interface {
 	LockWalker(ctx context.Context, walkerID int64) (Walker, error)
 	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
+	BusyWalkers(ctx context.Context, walkerIDs []int64, slot Slot, cutoffs HoldCutoffs) ([]int64, error)
 	DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	Create(ctx context.Context, n NewBooking) (Booking, error)
 	Get(ctx context.Context, userID, id int64) (ListedBooking, error)
@@ -207,7 +210,8 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, 
 			return errWalkerNotAcceptingBookings()
 		}
 
-		if geo.DistanceKm(*w.Latitude, *w.Longitude, p.Latitude, p.Longitude) > maxPickupDistanceKm {
+		maxKm := min(float64(w.ServiceRadiusKm), maxPickupDistanceKm)
+		if geo.DistanceKm(*w.Latitude, *w.Longitude, p.Latitude, p.Longitude) > maxKm {
 			return errWalkerOutOfRange()
 		}
 
@@ -660,6 +664,24 @@ func (s *Service) lockAwaitingWalker(ctx context.Context, walkerID, bookingID in
 	}
 
 	return b, now, nil
+}
+
+// BusyWalkers reports which of walkerIDs a live booking already holds
+// somewhere in [start, end), for matchmaking to drop from its results. It's
+// the same hold Create checks, so search never lists a walker that booking
+// would turn away as walker_unavailable. Plain types in and out, so the
+// caller can declare an interface for it without importing this package.
+func (s *Service) BusyWalkers(ctx context.Context, walkerIDs []int64, start, end time.Time) ([]int64, error) {
+	if len(walkerIDs) == 0 {
+		return nil, nil
+	}
+
+	busy, err := s.repo.BusyWalkers(ctx, walkerIDs, Slot{Start: start, End: end}, holdCutoffs(s.clock.Now()))
+	if err != nil {
+		return nil, apperr.Internal("walker_availability_failed", "could not check walker availability", err)
+	}
+
+	return busy, nil
 }
 
 // holdCutoffs is when unfinished bookings stop holding their slot, as of

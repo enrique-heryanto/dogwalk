@@ -60,6 +60,8 @@ func avatarURL(path *string) *string {
 // only PUT /me/walker-profile/accepting-bookings changes it (an
 // accepting_bookings sent here is an unknown field and ignored).
 type WalkerProfileRequest struct {
+	// max must match booking's maxPickupDistanceKm and matchmaking's
+	// maxServiceRadiusKm, which bound how far a pickup can be.
 	ServiceRadiusKm       int      `json:"service_radius_km" binding:"required,min=1,max=50"`
 	AcceptedSizes         []string `json:"accepted_sizes" binding:"required,min=1,unique,dive,oneof=toy small medium large giant"`
 	AcceptedEnergyLevels  []string `json:"accepted_energy_levels" binding:"required,min=1,unique,dive,oneof=low moderate high very_high"`
