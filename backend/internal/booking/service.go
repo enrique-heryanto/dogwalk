@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log"
@@ -31,6 +32,10 @@ const (
 	paymentConfirmGrace = 2 * time.Minute
 	// acceptanceWindow is how long the walker has to answer a paid booking (ST04).
 	acceptanceWindow = 20 * time.Minute
+	// startEarlyWindow is how long before scheduled_at the walker may start a
+	// confirmed walk (ST06). There's no upper bound yet: a walk that never
+	// starts is for late detection (ST08) and cancellation (ST05) to handle.
+	startEarlyWindow = 15 * time.Minute
 	// maxPickupDistanceKm caps the walker's own service_radius_km, the
 	// distance that decides whether they can take a booking. It's the largest
 	// radius a walker profile accepts (user's max=50), so it only bites on a
@@ -415,6 +420,59 @@ func (s *Service) Accept(ctx context.Context, walkerID, bookingID int64) (Bookin
 		fmt.Sprintf("Your walk %s was accepted", accepted.Code), accepted.ID)
 
 	return accepted, nil
+}
+
+type StartParams struct {
+	WalkerID  int64
+	BookingID int64
+	StartCode string
+}
+
+// Start is the walker picking the dog up: they enter the start code the
+// owner hands over (ST06), proving they have the dog, and the walk moves to
+// in_progress. It opens startEarlyWindow before scheduled_at.
+//
+// A wrong code changes nothing and isn't counted. There's no attempt limit
+// yet; only the booking's own walker can try at all.
+func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
+	var started Booking
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		b, err := s.lockBooking(ctx, PartyWalker, p.WalkerID, p.BookingID)
+		if err != nil {
+			return err
+		}
+		if b.Status != StatusConfirmed {
+			return errBookingNotStartable()
+		}
+
+		now := s.clock.Now()
+		if now.Before(b.ScheduledAt.Add(-startEarlyWindow)) {
+			return errTooEarlyToStart()
+		}
+
+		// Constant time, so response timing doesn't leak how much of the
+		// code matched.
+		if b.StartCode == nil || subtle.ConstantTimeCompare([]byte(*b.StartCode), []byte(p.StartCode)) != 1 {
+			return errInvalidStartCode()
+		}
+
+		b.Status = StatusInProgress
+		b.StartedAt = &now
+		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+			return err
+		}
+
+		started = b
+		return nil
+	})
+	if err != nil {
+		return Booking{}, resolve(err, "booking_start_failed", "could not start the walk")
+	}
+
+	s.notifier.Notify(ctx, started.OwnerID, "walk_started",
+		fmt.Sprintf("Walk %s has started", started.Code), started.ID)
+
+	return started, nil
 }
 
 // Reject is the walker declining a paid booking; the owner is refunded.

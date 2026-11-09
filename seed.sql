@@ -88,6 +88,14 @@ BEGIN
     RETURN found_id;
 END $$;
 
+-- A walker profile's location: a copy of the user's, built the way the app
+-- builds it (internal/user usersPoint).
+CREATE FUNCTION pg_temp.home(user_email text) RETURNS geography
+LANGUAGE sql AS $$
+    SELECT ST_SetSRID(ST_MakePoint(longitude::float8, latitude::float8), 4326)::geography
+    FROM users WHERE id = pg_temp.uid(user_email)
+$$;
+
 -- Inserts a booking plus the payment row its status implies. Derived like
 -- the app does it: price 50000, walk length = the dog's avg walk time,
 -- pickup = the owner's address, payment window 30 min, acceptance window
@@ -240,24 +248,24 @@ INSERT INTO users (email, password_hash, name, phone, address, latitude, longitu
 INSERT INTO walker_profiles (
     user_id, service_radius_km, accepted_sizes, accepted_energy_levels, handled_leash_behaviors,
     handled_temperaments, accepted_age_groups, handles_reactive_dogs, handles_escape_artists,
-    accepting_bookings, created_at, updated_at
+    accepting_bookings, location, created_at, updated_at
 ) VALUES
     -- Dual-role: a pet owner who also walks small dogs nearby.
     (pg_temp.uid('ana@dogwalk.test'), 3, '{toy,small,medium}', '{low,moderate,high}', '{calm,pulls}',
-     '{stubborn}', '{young,adult}', false, false, true, now() - interval '20 days', now() - interval '20 days'),
+     '{stubborn}', '{young,adult}', false, false, true, pg_temp.home('ana@dogwalk.test'), now() - interval '20 days', now() - interval '20 days'),
     -- Handles everything.
     (pg_temp.uid('budi@dogwalk.test'), 10, '{toy,small,medium,large,giant}', '{low,moderate,high,very_high}',
      '{calm,pulls,lunges,reactive}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
-     now() - interval '89 days', now() - interval '89 days'),
+     pg_temp.home('budi@dogwalk.test'), now() - interval '89 days', now() - interval '89 days'),
     -- Paused; handled_temperaments empty (it's ranking-only, so empty is valid).
     (pg_temp.uid('citra@dogwalk.test'), 5, '{toy,small}', '{low,moderate}', '{calm}',
-     '{}', '{adult,senior}', false, false, false, now() - interval '44 days', now() - interval '1 hour'),
+     '{}', '{adult,senior}', false, false, false, pg_temp.home('citra@dogwalk.test'), now() - interval '44 days', now() - interval '1 hour'),
     (pg_temp.uid('fajar@dogwalk.test'), 8, '{small,medium,large}', '{moderate,high}', '{calm,pulls}',
-     '{independent}', '{adult}', false, true, true, now() - interval '39 days', now() - interval '39 days'),
+     '{independent}', '{adult}', false, true, true, pg_temp.home('fajar@dogwalk.test'), now() - interval '39 days', now() - interval '39 days'),
     -- Max radius, but in Bandung: out of range for every Jakarta booking.
     (pg_temp.uid('hadi@dogwalk.test'), 50, '{toy,small,medium,large,giant}', '{low,moderate,high,very_high}',
      '{calm,pulls,lunges,reactive}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
-     now() - interval '19 days', now() - interval '19 days');
+     pg_temp.home('hadi@dogwalk.test'), now() - interval '19 days', now() - interval '19 days');
 
 -- ---------------------------------------------------------------- dogs
 

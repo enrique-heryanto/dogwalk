@@ -15,6 +15,7 @@ type BookingService interface {
 	Pay(ctx context.Context, ownerID, bookingID int64) (Booking, string, error)
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
+	Start(ctx context.Context, params StartParams) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
 	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
@@ -31,8 +32,8 @@ func NewHandler(service BookingService) *Handler {
 // RegisterRoutes expects an authenticated group. There are no roles: any
 // account can book (as owner) and, with a walker profile, be booked (as
 // walker). Who may act on a booking is decided by which side of it they're
-// on - pay/cancel by its owner, accept/reject by its walker - and anyone else
-// gets booking_not_found.
+// on - pay/cancel by its owner, accept/reject/start by its walker - and anyone
+// else gets booking_not_found.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
@@ -41,6 +42,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/cancel", h.Cancel)
 	rg.POST("/bookings/:id/accept", h.Accept)
 	rg.POST("/bookings/:id/reject", h.Reject)
+	rg.POST("/bookings/:id/start", h.Start)
 }
 
 func (h *Handler) Create(c *gin.Context) {
@@ -141,6 +143,32 @@ func (h *Handler) Accept(c *gin.Context) {
 
 func (h *Handler) Reject(c *gin.Context) {
 	h.transition(c, PartyWalker, h.service.Reject)
+}
+
+// Start isn't a transition() route: it carries the start code in its body.
+func (h *Handler) Start(c *gin.Context) {
+	walkerID, bookingID, ok := callerAndBookingID(c)
+	if !ok {
+		return
+	}
+
+	var req StartBookingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(req, err))
+		return
+	}
+
+	b, err := h.service.Start(c.Request.Context(), StartParams{
+		WalkerID:  walkerID,
+		BookingID: bookingID,
+		StartCode: req.StartCode,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newBookingResponse(b, PartyWalker))
 }
 
 // transition runs a body-less state change on the caller's booking. party is

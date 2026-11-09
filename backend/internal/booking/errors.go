@@ -69,6 +69,18 @@ func errBookingNotCancellable() *apperr.Error {
 	return apperr.Conflict("booking_not_cancellable", "this booking can no longer be cancelled")
 }
 
+func errBookingNotStartable() *apperr.Error {
+	return apperr.Conflict("booking_not_startable", "this walk can't be started")
+}
+
+func errTooEarlyToStart() *apperr.Error {
+	return apperr.Conflict("too_early_to_start", "this walk can't be started yet")
+}
+
+func errInvalidStartCode() *apperr.Error {
+	return apperr.Conflict("invalid_start_code", "that start code is incorrect")
+}
+
 // resolve passes an *apperr.Error from inside a transaction through as is,
 // and wraps anything else (a DB or commit failure) as an internal error with
 // the given code.

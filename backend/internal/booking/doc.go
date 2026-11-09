@@ -43,11 +43,12 @@
 // GET /api/v1/bookings/:id (owners see what they booked, walkers what was
 // sent to them once paid; start_code is only ever shown to the owner),
 // POST /api/v1/bookings/:id/{pay,cancel} (owner),
-// POST /api/v1/bookings/:id/{accept,reject} (walker). Create opens the
+// POST /api/v1/bookings/:id/{accept,reject,start} (walker). Create opens the
 // checkout after the booking commits and returns its URL (null if that
 // failed); /pay returns the same URL again while it's open, for resuming or
 // retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
-// Not built yet: POST /api/v1/bookings/:id/{start,end}, cancelling a
+// /start takes {"start_code"} and opens 15 minutes before scheduled_at.
+// Not built yet: POST /api/v1/bookings/:id/end, cancelling a
 // confirmed booking (ST05), GET /api/v1/history.
 //
 // Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.

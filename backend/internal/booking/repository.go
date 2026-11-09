@@ -290,7 +290,7 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 	const query = `
 		UPDATE bookings
 		SET status = $2, paid_at = $3, acceptance_deadline_at = $4, responded_at = $5,
-		    start_code = $6, cancelled_at = $7, updated_at = now()
+		    start_code = $6, cancelled_at = $7, started_at = $8, updated_at = now()
 		WHERE id = $1
 		RETURNING updated_at
 	`
@@ -298,7 +298,7 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 	var updatedAt time.Time
 	err := sqlx.GetContext(ctx, r.ext(ctx), &updatedAt, query,
 		b.ID, b.Status, b.PaidAt, b.AcceptanceDeadlineAt, b.RespondedAt,
-		b.StartCode, b.CancelledAt,
+		b.StartCode, b.CancelledAt, b.StartedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

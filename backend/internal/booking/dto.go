@@ -18,6 +18,12 @@ type CreateBookingRequest struct {
 	Instructions *string   `json:"instructions" binding:"omitempty,max=2000"`
 }
 
+// StartBookingRequest is the body for POST /bookings/:id/start: the code the
+// owner handed the walker at pickup. len=6 must match startCodeDigits.
+type StartBookingRequest struct {
+	StartCode string `json:"start_code" binding:"required,len=6,numeric"`
+}
+
 type BookingResponse struct {
 	ID                   int64      `json:"id"`
 	Code                 string     `json:"code"`
