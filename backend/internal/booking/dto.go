@@ -24,6 +24,13 @@ type StartBookingRequest struct {
 	StartCode string `json:"start_code" binding:"required,len=6,numeric"`
 }
 
+// CancelBookingRequest is the optional body for POST /bookings/:id/cancel.
+// The reason is optional for the owner and required for the walker (the
+// service checks that, since it depends on which side the caller is).
+type CancelBookingRequest struct {
+	Reason *string `json:"reason" binding:"omitempty,max=500"`
+}
+
 // EndBookingRequest is the text part of POST /bookings/:id/end's multipart
 // body; the photo arrives as the "photo" file part. The reason is required
 // when the walk ended early (the service checks that, since it depends on
@@ -60,11 +67,20 @@ type BookingResponse struct {
 	EndedEarly           bool       `json:"ended_early"`
 	CancelledAt          *time.Time `json:"cancelled_at"`
 	CancellationReason   *string    `json:"cancellation_reason"`
-	IsLate               bool       `json:"is_late"`
-	OwnerReviewedAt      *time.Time `json:"owner_reviewed_at"`
-	WalkerReviewedAt     *time.Time `json:"walker_reviewed_at"`
-	CreatedAt            time.Time  `json:"created_at"`
-	UpdatedAt            time.Time  `json:"updated_at"`
+	CancelledBy          *string    `json:"cancelled_by"`  // "pet-owner" | "walker"
+	RefundAmount         *int64     `json:"refund_amount"` // whole rupiah back to the owner on cancelling
+	// The cancellation policy as it applies to this booking, for its owner
+	// while they can still cancel a paid one (see cancellation.go); null
+	// otherwise. Before free_cancellation_until the refund is total_price,
+	// after it late_cancellation_refund. A pending booking is always free,
+	// so its free_cancellation_until is null.
+	FreeCancellationUntil  *time.Time `json:"free_cancellation_until"`
+	LateCancellationRefund *int64     `json:"late_cancellation_refund"`
+	IsLate                 bool       `json:"is_late"`
+	OwnerReviewedAt        *time.Time `json:"owner_reviewed_at"`
+	WalkerReviewedAt       *time.Time `json:"walker_reviewed_at"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
 }
 
 // newBookingResponse maps a booking for one side of it. The start code is
@@ -97,6 +113,8 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		EndedEarly:           endedEarly(b),
 		CancelledAt:          b.CancelledAt,
 		CancellationReason:   b.CancellationReason,
+		CancelledBy:          b.CancelledBy,
+		RefundAmount:         b.RefundAmount,
 		IsLate:               b.IsLate,
 		OwnerReviewedAt:      b.OwnerReviewedAt,
 		WalkerReviewedAt:     b.WalkerReviewedAt,
@@ -106,6 +124,12 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 
 	if p == PartyOwner {
 		res.StartCode = b.StartCode
+		if b.Status == StatusConfirmed {
+			until := freeCancellationUntil(b)
+			late := lateCancellationRefund(b)
+			res.FreeCancellationUntil = &until
+			res.LateCancellationRefund = &late
+		}
 	}
 
 	return res

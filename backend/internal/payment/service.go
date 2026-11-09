@@ -18,7 +18,7 @@ type Repository interface {
 	SetPaymentRef(ctx context.Context, id int64, paymentRef string) error
 	MarkPaid(ctx context.Context, id int64, paidAt time.Time) (bool, error)
 	MarkExpired(ctx context.Context, id int64) error
-	MarkRefunded(ctx context.Context, id int64, refundedAt time.Time) (bool, error)
+	MarkRefunded(ctx context.Context, id, amount int64, refundedAt time.Time) (bool, error)
 }
 
 // Provider is one payment gateway with a hosted checkout page (Stripe
@@ -219,11 +219,13 @@ func (s *Service) MarkPaid(ctx context.Context, paymentID int64, paidAt time.Tim
 	return changed, nil
 }
 
-// Refund sends the booking's paid payment back. The row is updated before the
-// provider is called because this runs inside the caller's transaction: if
-// the provider call fails, returning the error rolls the row back too, and
-// the idempotency key makes the retry safe at the provider.
-func (s *Service) Refund(ctx context.Context, bookingID int64, refundedAt time.Time) error {
+// Refund sends amount (whole rupiah, at most what was paid) of the booking's
+// paid payment back - all of it, or part of it for a late cancellation. A
+// payment is refunded at most once. The row is updated before the provider is
+// called because this runs inside the caller's transaction: if the provider
+// call fails, returning the error rolls the row back too, and the idempotency
+// key makes the retry safe at the provider.
+func (s *Service) Refund(ctx context.Context, bookingID, amount int64, refundedAt time.Time) error {
 	p, err := s.repo.FindLive(ctx, bookingID)
 	if err != nil || p.Status != StatusPaid {
 		if err == nil {
@@ -231,20 +233,24 @@ func (s *Service) Refund(ctx context.Context, bookingID int64, refundedAt time.T
 		}
 		return apperr.Internal("refund_failed", "could not find the payment to refund", err)
 	}
+	if amount <= 0 || amount > p.Amount {
+		return apperr.Internal("refund_failed", "could not refund the payment",
+			fmt.Errorf("refund of %d is outside payment %d's amount %d", amount, p.ID, p.Amount))
+	}
 
 	provider, ok := s.providers[p.Provider]
 	if !ok {
 		return apperr.Internal("refund_failed", "could not refund the payment", fmt.Errorf("provider %q not configured", p.Provider))
 	}
 
-	if _, err := s.repo.MarkRefunded(ctx, p.ID, refundedAt); err != nil {
+	if _, err := s.repo.MarkRefunded(ctx, p.ID, amount, refundedAt); err != nil {
 		return apperr.Internal("refund_record_failed", "could not record the refund", err)
 	}
 
 	err = provider.Refund(ctx, RefundParams{
 		CheckoutRef:    p.CheckoutRef,
 		PaymentRef:     p.PaymentRef,
-		Amount:         p.Amount,
+		Amount:         amount,
 		IdempotencyKey: fmt.Sprintf("refund-payment-%d", p.ID),
 	})
 	if err != nil {

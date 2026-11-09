@@ -14,7 +14,9 @@
 // confirmed and issues the start code; rejection or a missed window sets
 // rejected/expired and triggers a refund, and an unpaid one lapses to
 // payment_expired. Confirmed moves to in_progress (start_code verified, ST06)
-// -> completed (ST07), or cancelled (ST05). Late detection (ST08) sets
+// -> completed (ST07), or cancelled (ST05) by either side under the policy in
+// cancellation.go (owner: full refund until 2h before, 50% inside; walker:
+// reason required, owner refunded in full). Late detection (ST08) sets
 // is_late and records a walker_penalty. State transitions are enforced in
 // service.go, nowhere else.
 //
@@ -43,8 +45,9 @@
 // Routes: POST /api/v1/bookings (owner), GET /api/v1/bookings and
 // GET /api/v1/bookings/:id (owners see what they booked, walkers what was
 // sent to them once paid; start_code is only ever shown to the owner),
-// POST /api/v1/bookings/:id/{pay,cancel} (owner),
-// POST /api/v1/bookings/:id/{accept,reject,start,end} (walker). Create opens the
+// POST /api/v1/bookings/:id/pay (owner),
+// POST /api/v1/bookings/:id/{accept,reject,start,end} (walker),
+// POST /api/v1/bookings/:id/cancel (either side, optional {"reason"}). Create opens the
 // checkout after the booking commits and returns its URL (null if that
 // failed); /pay returns the same URL again while it's open, for resuming or
 // retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
@@ -54,7 +57,8 @@
 // under 80% of duration_minutes comes back ended_early (derived, not stored),
 // and needs the reason (early_end_reason_required otherwise). A full-length
 // walk needs none, and one sent is dropped.
-// Not built yet: cancelling a confirmed booking (ST05), GET /api/v1/history.
+// Not built yet: GET /api/v1/history, late detection and walker penalties (ST08).
 //
-// Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
+// Files: model.go, repository.go, service.go, cancellation.go (the ST05
+// policy), handler.go, dto.go, errors.go.
 package booking

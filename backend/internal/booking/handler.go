@@ -2,6 +2,8 @@ package booking
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +26,7 @@ type BookingService interface {
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Start(ctx context.Context, params StartParams) (Booking, error)
 	End(ctx context.Context, params EndParams) (Booking, error)
-	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
+	Cancel(ctx context.Context, params CancelParams) (Booking, error)
 	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
 }
@@ -40,8 +42,8 @@ func NewHandler(service BookingService) *Handler {
 // RegisterRoutes expects an authenticated group. There are no roles: any
 // account can book (as owner) and, with a walker profile, be booked (as
 // walker). Who may act on a booking is decided by which side of it they're
-// on - pay/cancel by its owner, accept/reject/start/end by its walker - and
-// anyone else gets booking_not_found.
+// on - pay by its owner, accept/reject/start/end by its walker, cancel by
+// either - and anyone else gets booking_not_found.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
@@ -142,8 +144,31 @@ func (h *Handler) Pay(c *gin.Context) {
 	})
 }
 
+// Cancel serves both sides; the service decides which one the caller is. The
+// body ({"reason"}) is optional, so an empty one isn't an error.
 func (h *Handler) Cancel(c *gin.Context) {
-	h.transition(c, PartyOwner, h.service.Cancel)
+	userID, bookingID, ok := callerAndBookingID(c)
+	if !ok {
+		return
+	}
+
+	var req CancelBookingRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		httpx.Error(c, httpx.ResolveBindError(req, err))
+		return
+	}
+
+	b, err := h.service.Cancel(c.Request.Context(), CancelParams{
+		UserID:    userID,
+		BookingID: bookingID,
+		Reason:    req.Reason,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newBookingResponse(b, partyOf(b, userID)))
 }
 
 func (h *Handler) Accept(c *gin.Context) {

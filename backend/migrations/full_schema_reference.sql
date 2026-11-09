@@ -133,7 +133,9 @@ CREATE TABLE bookings (
     end_photo_path         TEXT,                         -- walker's photo at the end of the walk (ST07), relative to UPLOAD_DIR
     early_end_reason       TEXT,                         -- required (app-enforced) when the walk ran under 80% of duration_minutes; NULL otherwise
     cancelled_at           TIMESTAMPTZ,
-    cancellation_reason    TEXT,
+    cancellation_reason    TEXT,                         -- optional for the owner, required for the walker (app-enforced)
+    cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' (checked in app)
+    refund_amount          BIGINT,                       -- whole rupiah back to the owner on cancelling; NULL if nothing was paid
     is_late                BOOLEAN NOT NULL,
 
     -- reviews (ST11, ST12): NULL until that side submits its review
@@ -178,6 +180,7 @@ CREATE TABLE payments (
     status       TEXT NOT NULL,                -- payment_status values (checked in app)
     paid_at      TIMESTAMPTZ,
     refunded_at  TIMESTAMPTZ,
+    refunded_amount BIGINT,                    -- whole rupiah; can be partial (cancellation window)
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (provider, checkout_ref)

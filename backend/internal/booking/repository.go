@@ -28,7 +28,7 @@ const bookingColumns = `
 	address, latitude, longitude, instructions, total_price,
 	requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
 	start_code, started_at, ended_at, end_photo_path, early_end_reason,
-	cancelled_at, cancellation_reason, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+	cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
 `
 
 // Every query runs through postgres.Ext, so it joins the service's
@@ -291,7 +291,8 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 		UPDATE bookings
 		SET status = $2, paid_at = $3, acceptance_deadline_at = $4, responded_at = $5,
 		    start_code = $6, cancelled_at = $7, started_at = $8, ended_at = $9,
-		    end_photo_path = $10, early_end_reason = $11, updated_at = now()
+		    end_photo_path = $10, early_end_reason = $11, cancellation_reason = $12,
+		    cancelled_by = $13, refund_amount = $14, updated_at = now()
 		WHERE id = $1
 		RETURNING updated_at
 	`
@@ -300,7 +301,8 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 	err := sqlx.GetContext(ctx, r.ext(ctx), &updatedAt, query,
 		b.ID, b.Status, b.PaidAt, b.AcceptanceDeadlineAt, b.RespondedAt,
 		b.StartCode, b.CancelledAt, b.StartedAt, b.EndedAt,
-		b.EndPhotoPath, b.EarlyEndReason,
+		b.EndPhotoPath, b.EarlyEndReason, b.CancellationReason,
+		b.CancelledBy, b.RefundAmount,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

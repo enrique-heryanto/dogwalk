@@ -110,7 +110,8 @@ type PaymentProcessor interface {
 	// MarkPaid records a confirmed payment; false means it already was
 	// (a repeated webhook).
 	MarkPaid(ctx context.Context, paymentID int64, paidAt time.Time) (bool, error)
-	Refund(ctx context.Context, bookingID int64, refundedAt time.Time) error
+	// Refund sends amount (whole rupiah, at most what was paid) back.
+	Refund(ctx context.Context, bookingID, amount int64, refundedAt time.Time) error
 	// CancelCheckout closes the booking's open checkout so it can't be paid.
 	CancelCheckout(ctx context.Context, bookingID int64) error
 }
@@ -383,7 +384,7 @@ func (s *Service) ConfirmPayment(ctx context.Context, bookingID, paymentID int64
 			return nil
 		}
 
-		if err := s.payments.Refund(ctx, b.ID, now); err != nil {
+		if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
 			return err
 		}
 		refunded = true
@@ -606,7 +607,7 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 			return err
 		}
 
-		if err := s.payments.Refund(ctx, b.ID, now); err != nil {
+		if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
 			return err
 		}
 
@@ -629,37 +630,82 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 	return rejected, nil
 }
 
-// Cancel is the owner withdrawing a booking before the walker answers. An
-// unpaid one releases the walker and closes its checkout; a paid one is
-// refunded and the walker told. Cancelling a confirmed walk needs the ST05
-// cancellation policy (what gets refunded, how late) and isn't supported yet.
+type CancelParams struct {
+	UserID    int64
+	BookingID int64
+	Reason    *string
+}
+
+// Cancel is either side calling off a walk before it starts, under the policy
+// in cancellation.go. Which side the caller is comes from the booking's
+// owner_id / walker_id, never a role.
 //
-// Deadlines aren't checked: cancelling a booking whose window just lapsed
-// ends it the same way the expiry sweep would, with the same refund.
-func (s *Service) Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error) {
+//   - Owner: an unpaid booking releases the walker and closes its checkout;
+//     a pending one is refunded in full; a confirmed one in full until the
+//     late-cancel window, partly inside it. The reason is optional.
+//   - Walker: only a confirmed walk (a pending one is rejected instead), with
+//     a reason (cancellation_reason_required otherwise); the owner is
+//     refunded in full.
+//
+// Deadlines aren't checked: an owner cancelling a booking whose payment or
+// acceptance window just lapsed ends it the same way the expiry sweep would,
+// with the same refund.
+func (s *Service) Cancel(ctx context.Context, p CancelParams) (Booking, error) {
+	reason := trimmedOrNil(p.Reason)
+
 	var cancelled Booking
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		b, err := s.lockBooking(ctx, PartyOwner, ownerID, bookingID)
+		b, err := s.repo.GetForUpdateByID(ctx, p.BookingID)
 		if err != nil {
+			if errors.Is(err, ErrBookingNotFound) {
+				return errBookingNotFound()
+			}
 			return err
 		}
 
 		now := s.clock.Now()
-		switch b.Status {
-		case StatusAwaitingPayment:
-			if err := s.payments.CancelCheckout(ctx, b.ID); err != nil {
+		var refund *int64
+		switch {
+		case b.OwnerID == p.UserID:
+			switch b.Status {
+			case StatusAwaitingPayment:
+				if err := s.payments.CancelCheckout(ctx, b.ID); err != nil {
+					return err
+				}
+			case StatusPending, StatusConfirmed:
+				amount := ownerRefund(b, now)
+				if err := s.payments.Refund(ctx, b.ID, amount, now); err != nil {
+					return err
+				}
+				refund = &amount
+			default:
+				return errBookingNotCancellable()
+			}
+			b.CancelledBy = new(sidePetOwner)
+
+		// A walker only sees a booking once it's paid (partyFilter).
+		case b.WalkerID == p.UserID && b.PaidAt != nil:
+			if b.Status != StatusConfirmed {
+				return errBookingNotCancellable()
+			}
+			if reason == nil {
+				return errCancellationReasonRequired()
+			}
+			amount := b.TotalPrice
+			if err := s.payments.Refund(ctx, b.ID, amount, now); err != nil {
 				return err
 			}
-		case StatusPending:
-			if err := s.payments.Refund(ctx, b.ID, now); err != nil {
-				return err
-			}
+			refund = &amount
+			b.CancelledBy = new(sideWalker)
+
 		default:
-			return errBookingNotCancellable()
+			return errBookingNotFound()
 		}
 
 		b.Status = StatusCancelled
 		b.CancelledAt = &now
+		b.CancellationReason = reason
+		b.RefundAmount = refund
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
 		}
@@ -671,13 +717,33 @@ func (s *Service) Cancel(ctx context.Context, ownerID, bookingID int64) (Booking
 		return Booking{}, resolve(err, "booking_cancel_failed", "could not cancel the booking")
 	}
 
+	switch {
+	case *cancelled.CancelledBy == sideWalker:
+		s.notifier.Notify(ctx, cancelled.OwnerID, "booking_cancelled",
+			fmt.Sprintf("The walker cancelled walk %s: %s. You've been refunded in full.",
+				cancelled.Code, *cancelled.CancellationReason), cancelled.ID)
 	// The walker only ever knew about it if it had been paid.
-	if cancelled.PaidAt != nil {
-		s.notifier.Notify(ctx, cancelled.WalkerID, "booking_cancelled",
-			fmt.Sprintf("Walk %s was cancelled by the owner", cancelled.Code), cancelled.ID)
+	case cancelled.PaidAt != nil:
+		msg := fmt.Sprintf("Walk %s was cancelled by the owner", cancelled.Code)
+		if cancelled.CancellationReason != nil {
+			msg += ": " + *cancelled.CancellationReason
+		}
+		s.notifier.Notify(ctx, cancelled.WalkerID, "booking_cancelled", msg, cancelled.ID)
 	}
 
 	return cancelled, nil
+}
+
+// trimmedOrNil trims s, treating a missing or blank string as not given.
+func trimmedOrNil(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*s)
+	if t == "" {
+		return nil
+	}
+	return &t
 }
 
 func (s *Service) Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error) {
@@ -776,7 +842,7 @@ func (s *Service) ExpirePending(ctx context.Context) (int, error) {
 			}
 
 			now := s.clock.Now()
-			if err := s.payments.Refund(ctx, b.ID, now); err != nil {
+			if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
 				return err
 			}
 

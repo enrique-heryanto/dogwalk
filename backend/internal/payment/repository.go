@@ -16,7 +16,7 @@ var ErrPaymentNotFound = errors.New("payment not found")
 
 const paymentColumns = `
 	id, booking_id, provider, checkout_ref, payment_ref, checkout_url, amount,
-	currency, status, paid_at, refunded_at, created_at, updated_at
+	currency, status, paid_at, refunded_at, refunded_amount, created_at, updated_at
 `
 
 // Every query runs through postgres.Ext, so these writes join the caller's
@@ -115,12 +115,12 @@ func (r *sqlxRepository) MarkExpired(ctx context.Context, id int64) error {
 	return err
 }
 
-func (r *sqlxRepository) MarkRefunded(ctx context.Context, id int64, refundedAt time.Time) (bool, error) {
+func (r *sqlxRepository) MarkRefunded(ctx context.Context, id, amount int64, refundedAt time.Time) (bool, error) {
 	const query = `
-		UPDATE payments SET status = 'refunded', refunded_at = $2, updated_at = now()
+		UPDATE payments SET status = 'refunded', refunded_at = $2, refunded_amount = $3, updated_at = now()
 		WHERE id = $1 AND status = 'paid'
 	`
-	return r.execChanged(ctx, query, id, refundedAt)
+	return r.execChanged(ctx, query, id, refundedAt, amount)
 }
 
 func (r *sqlxRepository) execChanged(ctx context.Context, query string, args ...any) (bool, error) {

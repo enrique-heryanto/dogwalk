@@ -24,8 +24,11 @@ type Payment struct {
 	Status      string     `db:"status"`
 	PaidAt      *time.Time `db:"paid_at"`
 	RefundedAt  *time.Time `db:"refunded_at"`
-	CreatedAt   time.Time  `db:"created_at"`
-	UpdatedAt   time.Time  `db:"updated_at"`
+	// RefundedAmount is how much went back, in whole rupiah: all of Amount,
+	// or part of it (a late cancellation). Nil until refunded.
+	RefundedAmount *int64    `db:"refunded_amount"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 }
 
 type NewPayment struct {

@@ -129,7 +129,11 @@ func (p *StripeProvider) Refund(ctx context.Context, params RefundParams) error 
 		return fmt.Errorf("stripe refund: checkout %s has no payment intent", params.CheckoutRef)
 	}
 
-	refundParams := &stripe.RefundCreateParams{PaymentIntent: params.PaymentRef}
+	// Always explicit: a cancellation inside the late window refunds only part.
+	refundParams := &stripe.RefundCreateParams{
+		PaymentIntent: params.PaymentRef,
+		Amount:        stripe.Int64(params.Amount * stripeMinorUnits),
+	}
 	refundParams.SetIdempotencyKey(params.IdempotencyKey)
 	if _, err := p.client.V1Refunds.Create(ctx, refundParams); err != nil {
 		return fmt.Errorf("create stripe refund: %w", err)

@@ -88,6 +88,13 @@ func errEarlyEndReasonRequired() *apperr.Error {
 	return apperr.Conflict("early_end_reason_required", "say why you're ending this walk early")
 }
 
+// errCancellationReasonRequired is a walker cancelling without saying why. It
+// depends on which side of the booking the caller is, so it's a conflict
+// rather than a field validation error.
+func errCancellationReasonRequired() *apperr.Error {
+	return apperr.Conflict("cancellation_reason_required", "say why you're cancelling this walk")
+}
+
 func errInvalidStartCode() *apperr.Error {
 	return apperr.Conflict("invalid_start_code", "that start code is incorrect")
 }

@@ -56,7 +56,12 @@ type Booking struct {
 	EarlyEndReason     *string    `db:"early_end_reason"`
 	CancelledAt        *time.Time `db:"cancelled_at"`
 	CancellationReason *string    `db:"cancellation_reason"`
-	IsLate             bool       `db:"is_late"`
+	// Set on cancelling (ST05): which side cancelled (sidePetOwner or
+	// sideWalker) and how much the owner got back in whole rupiah - nil when
+	// nothing was paid. See cancellation.go.
+	CancelledBy  *string `db:"cancelled_by"`
+	RefundAmount *int64  `db:"refund_amount"`
+	IsLate       bool    `db:"is_late"`
 
 	// Set by review once that side has submitted its post-walk review; the
 	// walker's covers both their owner review and their dog review.
