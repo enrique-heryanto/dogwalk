@@ -4,6 +4,7 @@ import type { BookingListItem } from '@/types/api'
 import { formatRupiah, formatSlot, formatTime } from '@/utils/format'
 import { sideOf } from '../status'
 import { PaymentDue } from './payment-due'
+import { StartWalk } from './start-walk'
 import { StatusBadge } from './status-badge'
 
 // Continue payment, wired by the route (see useContinuePayment).
@@ -13,10 +14,10 @@ export type PaymentAction = {
   error: string | undefined
 }
 
-// Everything about one booking, read-only, worded from the caller's side of
-// it. Owns the page's h1 (the booking code). The route shows the pickup map
-// above it. While it's unpaid, the owner also gets a countdown and Continue
-// payment.
+// Everything about one booking, worded from the caller's side of it. Owns the
+// page's h1 (the booking code). The route shows the pickup map above it.
+// While it's unpaid, the owner also gets a countdown and Continue payment;
+// once confirmed, the owner sees the start code and the walker gets Start walk.
 export function BookingDetails({
   booking,
   userId,
@@ -35,6 +36,7 @@ export function BookingDetails({
   const showStartCode =
     isOwner && booking.start_code !== null && (booking.status === 'pending' || booking.status === 'confirmed')
   const showPayment = isOwner && booking.status === 'awaiting_payment'
+  const showStartWalk = !isOwner && booking.status === 'confirmed'
 
   return (
     <div className="flex flex-col gap-4">
@@ -67,6 +69,8 @@ export function BookingDetails({
             </p>
           </div>
         )}
+
+        {showStartWalk && <StartWalk booking={booking} />}
 
         {booking.cancelled_at && (
           <p className="text-helper text-text-muted">

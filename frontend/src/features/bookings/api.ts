@@ -1,7 +1,7 @@
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import useSWRMutation from 'swr/mutation'
 import { ApiError, api } from '@/lib/api-client'
-import type { BookingListItem, Checkout } from '@/types/api'
+import type { Booking, BookingListItem, Checkout } from '@/types/api'
 
 // Every booking the caller is part of, as owner or as walker, newest first.
 // Which side each one is on comes from its owner_id/walker_id (see status.ts).
@@ -59,5 +59,25 @@ export function usePayBooking() {
     '/bookings',
     (_, { arg: id }) => api.post<Checkout>(`/bookings/${id}/pay`),
     { populateCache: false },
+  )
+}
+
+// POST /bookings/:id/start: the code the owner handed the walker at pickup.
+export type StartBookingBody = { start_code: string }
+
+// The walker starting a confirmed walk (confirmed -> in_progress). The
+// response is the bare booking, without its owner/walker/dog summaries, so
+// it's merged into the cached /bookings/:id instead of replacing it. The
+// /bookings list then revalidates, so Home and History show it as live.
+export function useStartBooking(id: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<Booking, unknown, string | null, StartBookingBody, BookingListItem | undefined>(
+    id === null ? null : `/bookings/${id}`,
+    (path, { arg }) => api.post<Booking>(`${path}/start`, arg),
+    {
+      populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
+      revalidate: false,
+      onSuccess: () => void mutate('/bookings'),
+    },
   )
 }
