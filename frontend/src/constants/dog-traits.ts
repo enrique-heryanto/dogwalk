@@ -49,7 +49,7 @@ export const temperaments: readonly TraitOption<Temperament>[] = [
 ]
 
 // Never stored on a dog: the API derives it from birth_date (buckets in
-// backend/internal/dog/model.go). Walkers pick the ones they accept.
+// backend/internal/matchmaking/model.go). Walkers pick the ones they accept.
 export const ageGroups: readonly TraitOption<AgeGroup>[] = [
   { value: 'young', label: 'Young', description: 'Under 3 years' },
   { value: 'adult', label: 'Adult', description: '3–7 years' },

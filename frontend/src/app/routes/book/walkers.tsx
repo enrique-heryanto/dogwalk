@@ -5,12 +5,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
 import { toWalkerSearch } from '@/features/bookings/schedule'
 import { useDog } from '@/features/dogs/api'
-import { useWalkerSearch } from '@/features/matchmaking/api'
+import { isSearchOutdated, useWalkerSearch, walkerSearchLimit } from '@/features/matchmaking/api'
+import { SearchOutdated } from '@/features/matchmaking/components/search-outdated'
 import { SearchSummary } from '@/features/matchmaking/components/search-summary'
 import { WalkerList } from '@/features/matchmaking/components/walker-list'
 import { isUnauthenticated } from '@/lib/api-client'
 
-// The booking wizard's second step: every walker who can take the dog at the
+// The booking wizard's second step: the walkers who fit the dog best at the
 // chosen time and pickup point, from the wizard's URL params. The search
 // can't be changed here; Back returns to the schedule step with the same
 // choices filled in.
@@ -40,7 +41,9 @@ export default function BookWalkersRoute() {
           <h1 className="font-display text-2xl font-extrabold">Available walkers</h1>
           {count !== undefined && count > 0 && (
             <p className="text-helper text-text-muted">
-              {count} {count === 1 ? 'walker' : 'walkers'} free at that time
+              {count < walkerSearchLimit
+                ? `${count} ${count === 1 ? 'walker' : 'walkers'} free at that time, best match first`
+                : `The ${count} best matches free at that time`}
             </p>
           )}
         </div>
@@ -52,28 +55,32 @@ export default function BookWalkersRoute() {
         dog={dog.error ? null : dog.data}
       />
 
-      <QueryState
-        query={walkers}
-        what="walkers"
-        placeholder={
-          <div className="flex flex-col gap-3">
-            <p role="status" className="text-helper text-text-muted">
-              Finding walkers…
-            </p>
-            <Skeleton className="h-20" />
-            <Skeleton className="h-20" />
-            <Skeleton className="h-20" />
-          </div>
-        }
-      >
-        {(data) => (
-          <WalkerList
-            walkers={data}
-            walkerHref={(walker) => paths.bookWalker(walker.id, wizard)}
-            changeSearchHref={scheduleHref}
-          />
-        )}
-      </QueryState>
+      {isSearchOutdated(walkers.error) ? (
+        <SearchOutdated changeSearchHref={scheduleHref} />
+      ) : (
+        <QueryState
+          query={walkers}
+          what="walkers"
+          placeholder={
+            <div className="flex flex-col gap-3">
+              <p role="status" className="text-helper text-text-muted">
+                Finding walkers…
+              </p>
+              <Skeleton className="h-20" />
+              <Skeleton className="h-20" />
+              <Skeleton className="h-20" />
+            </div>
+          }
+        >
+          {(data) => (
+            <WalkerList
+              walkers={data}
+              walkerHref={(walker) => paths.bookWalker(walker.id, wizard)}
+              changeSearchHref={scheduleHref}
+            />
+          )}
+        </QueryState>
+      )}
     </div>
   )
 }

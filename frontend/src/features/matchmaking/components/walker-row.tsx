@@ -1,13 +1,14 @@
-import { ChevronRight, Star } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { UserAvatar } from '@/components/user-avatar'
 import type { WalkerMatch } from '@/types/api'
-import { formatReviewCount, formatScore } from '../format'
+import { formatMatchScore, formatMismatches } from '../format'
 
-// One walker in the search results: who they are, how they're rated, and how
-// far they are from the pickup point. Opens their profile.
+// One walker in the search results: who they are, how well they fit the dog,
+// and how far they are from the pickup point. Opens their profile, which has
+// their rating and reviews.
 export function WalkerRow({ walker, to }: { walker: WalkerMatch; to: string }) {
-  const { average, count } = walker.rating
+  const full = walker.match_score === 100
 
   return (
     <Link
@@ -18,23 +19,17 @@ export function WalkerRow({ walker, to }: { walker: WalkerMatch; to: string }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="truncate font-bold">{walker.name}</p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-helper text-text-muted">
-          {average === null || count === 0 ? (
-            <span>New walker</span>
-          ) : (
-            <span className="flex items-center gap-1">
-              <Star className="size-4 fill-current text-primary" aria-hidden="true" />
-              <span className="sr-only">Rated</span>
-              <span className="font-bold text-text">{formatScore(average)}</span>
-              <span>· {formatReviewCount(count)}</span>
-            </span>
-          )}
-          <span aria-hidden="true">·</span>
+          <span
+            className={`rounded-pill px-2.5 py-0.5 text-xs font-bold ${full ? 'bg-apricot-soft text-link' : 'bg-canvas text-text'}`}
+          >
+            {formatMatchScore(walker.match_score)}
+          </span>
           <span>{walker.distance_km.toFixed(1)} km away</span>
         </p>
-        {walker.handles_temperament && (
-          <span className="self-start rounded-pill bg-apricot-soft px-2.5 py-0.5 text-xs font-bold text-link">
-            Temperament match
-          </span>
+        {walker.mismatches.length > 0 && (
+          <p className="text-xs text-text-muted">
+            Doesn&apos;t cover: {formatMismatches(walker.mismatches)}
+          </p>
         )}
       </div>
       <ChevronRight className="size-5 shrink-0 text-text-placeholder" aria-hidden="true" />

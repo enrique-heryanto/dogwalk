@@ -150,22 +150,29 @@ export type Checkout = {
   booking: Booking
 }
 
-// GET /walkers items (planned, plan-matchmaking.md): a walker who can take
-// this dog at this pickup point and time. rating.average is null until they
-// have a review.
+// A dog field a walker's profile can fail to cover, as GET /walkers names it.
+// is_reactive / is_escape_artist only come up for a dog that is one.
+export type MatchCriterion =
+  | 'size'
+  | 'is_reactive'
+  | 'is_escape_artist'
+  | 'energy_level'
+  | 'leash_behavior'
+  | 'age_group'
+  | 'temperament'
+
+// GET /walkers items: a walker whose service area covers the pickup point and
+// who's free then, scored on how well they fit the dog. match_score is
+// 0-100; mismatches lists what they don't cover, in the order above ([] for a
+// full match).
 export type WalkerMatch = {
   id: number
   name: string
   avatar_url: string | null
   distance_km: number
-  // Handles the dog's temperament, which ranks them first.
-  handles_temperament: boolean
-  rating: Rating
+  match_score: number
+  mismatches: MatchCriterion[]
 }
-
-// A walker's average review score and how many reviews it's from. average
-// is null until the first review.
-export type Rating = { average: number | null; count: number }
 
 // The walker side of a public profile: what they take on and how far they go.
 export type PublicWalkerProfile = Pick<

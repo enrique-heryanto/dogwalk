@@ -11,7 +11,7 @@ type WalkerListProps = {
   changeSearchHref: string
 }
 
-// Every matching walker, best match first (the API's order), or why there
+// The search's walkers, best match first (the API's order), or why there
 // are none.
 export function WalkerList({ walkers, walkerHref, changeSearchHref }: WalkerListProps) {
   if (walkers.length === 0) {

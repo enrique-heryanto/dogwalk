@@ -9,8 +9,8 @@ import {
 } from '@/constants/dog-traits'
 import type { PublicWalkerProfile } from '@/types/api'
 
-// The dogs a walker takes on, from their walker profile: the matchmaking
-// filters, in the same wording as the dog form.
+// The dogs a walker takes on, from their walker profile: what walker search
+// scores them on, in the same wording as the dog form.
 export function WalkerHandles({ walker }: { walker: PublicWalkerProfile }) {
   return (
     <section className="flex flex-col gap-4 rounded-3xl bg-surface p-5 shadow-card">
