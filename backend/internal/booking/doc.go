@@ -28,6 +28,8 @@
 //	DogReader         active dog's walk length             (dog)
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //	PhotoStore        end-of-walk photos                   (platform/storage)
+//	Earnings          walker earnings ledger: a completed walk, or a late
+//	                  cancellation's kept share                (earning)
 //
 // Payment window: the walker is held for 30 minutes plus a 2-minute grace
 // for payments already made but not yet confirmed. A payment confirmed after

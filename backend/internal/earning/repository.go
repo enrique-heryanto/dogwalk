@@ -1,0 +1,52 @@
+package earning
+
+import (
+	"context"
+
+	"github.com/jmoiron/sqlx"
+
+	"dogwalk/internal/platform/postgres"
+)
+
+// Every query runs through postgres.Ext, so Create joins booking's
+// transaction: an earning is written with the transition that earned it, or
+// not at all.
+type sqlxRepository struct {
+	db *sqlx.DB
+}
+
+func NewRepository(db *sqlx.DB) *sqlxRepository {
+	return &sqlxRepository{db: db}
+}
+
+func (r *sqlxRepository) Create(ctx context.Context, n NewEarning) error {
+	const query = `
+		INSERT INTO walker_earnings (walker_id, booking_id, kind, gross_amount, fee_amount, amount)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`
+	_, err := postgres.Ext(ctx, r.db).ExecContext(ctx, query,
+		n.WalkerID, n.BookingID, n.Kind, n.GrossAmount, n.FeeAmount, n.Amount,
+	)
+	return err
+}
+
+// ListByWalker returns every earning of the walker, newest first. The dog
+// join keeps deleted dogs: they're still part of the walk's history.
+func (r *sqlxRepository) ListByWalker(ctx context.Context, walkerID int64) ([]ListedEarning, error) {
+	const query = `
+		SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.amount, e.created_at,
+		       b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
+		FROM walker_earnings AS e
+		JOIN bookings AS b ON b.id = e.booking_id
+		JOIN dogs AS d ON d.id = b.dog_id
+		JOIN users AS o ON o.id = b.owner_id
+		WHERE e.walker_id = $1
+		ORDER BY e.created_at DESC, e.id DESC
+	`
+
+	earnings := []ListedEarning{}
+	if err := sqlx.SelectContext(ctx, postgres.Ext(ctx, r.db), &earnings, query, walkerID); err != nil {
+		return nil, err
+	}
+	return earnings, nil
+}

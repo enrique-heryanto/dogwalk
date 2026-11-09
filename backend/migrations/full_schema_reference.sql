@@ -236,6 +236,22 @@ CREATE TABLE notifications (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Walker earnings ledger (internal/earning): one row per booking that paid the
+-- walker (a completed walk, or a late owner cancellation's kept share), after
+-- the platform fee. Not a payout. amount = gross_amount - fee_amount.
+CREATE TABLE walker_earnings (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    walker_id    BIGINT NOT NULL REFERENCES users (id),
+    booking_id   BIGINT NOT NULL UNIQUE REFERENCES bookings (id),
+    kind         TEXT NOT NULL,                -- 'walk' | 'late_cancellation' (checked in app)
+    gross_amount BIGINT NOT NULL,              -- whole rupiah the platform kept for the booking
+    fee_amount   BIGINT NOT NULL,              -- the platform's cut
+    amount       BIGINT NOT NULL,              -- the walker's earning
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX walker_earnings_walker_idx ON walker_earnings (walker_id, created_at DESC);
+
 CREATE TABLE walker_penalties (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     booking_id BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,

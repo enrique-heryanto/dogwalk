@@ -161,6 +161,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `matchmaking` | read-only: walker_profiles, users, dogs | ST02 |
 | `booking` | bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
 | `payment` | payments | Should-have |
+| `earning` | walker_earnings (ledger only, no payouts yet) | ST07 |
 | `chat` | messages | ST09, ST10 |
 | `review` | reviews, dog_reviews, bookings.owner_reviewed_at / walker_reviewed_at | ST11, ST12 |
 | `notification` | notifications | ST15 |
@@ -186,13 +187,15 @@ actual cross-domain wiring in this app:
 
 - `auth` doesn't have its own users table — it reads/writes credentials through a
   repository interface it declares, which `user`'s data satisfies.
-- `booking` is the hub of the graph. It declares four consumer-side interfaces:
+- `booking` is the hub of the graph. It declares these consumer-side interfaces:
   `PaymentProcessor` (implemented by `payment`, to start a checkout, record a confirmed
   payment, refund, or close a checkout),
   `ReviewGate` (implemented by `review`, to block a new booking or an accept until
   the user's pending reviews are done), `Notifier` (implemented by `notification`, to fire
-  lifecycle notifications), and `DogReader` (implemented by `dog`, to look up the
-  active dog on a booking).
+  lifecycle notifications), `DogReader` (implemented by `dog`, to look up the
+  active dog on a booking), `PhotoStore` (implemented by `platform/storage`, for the
+  end-of-walk photo) and `Earnings` (implemented by `earning`, to record a walker's
+  earnings in the same transaction as the completed walk or late cancellation).
 - `payment`'s webhook handler declares a `PaymentConfirmer` interface, implemented by
   `booking`, to hand a provider-confirmed payment to the booking it pays for. The
   handler (not `payment.Service`) holds it, so the two services don't depend on each

@@ -134,6 +134,15 @@ type Notifier interface {
 	Notify(ctx context.Context, userID int64, kind, message string, bookingID int64)
 }
 
+// Earnings records what a walk paid its walker in the earnings ledger
+// (earning). Both join the caller's transaction, so an earning is written
+// with the transition that earned it. Amounts are the gross, whole rupiah;
+// the platform fee is earning's business.
+type Earnings interface {
+	RecordWalk(ctx context.Context, walkerID, bookingID, gross int64) error
+	RecordLateCancellation(ctx context.Context, walkerID, bookingID, gross int64) error
+}
+
 // PhotoStore keeps the end-of-walk photos (internal/platform/storage).
 type PhotoStore interface {
 	Save(ctx context.Context, relPath string, r io.Reader) error
@@ -149,6 +158,7 @@ type Deps struct {
 	Reviews  ReviewGate
 	Notifier Notifier
 	Photos   PhotoStore
+	Earnings Earnings
 	Clock    clock.Clock
 }
 
@@ -171,6 +181,7 @@ type Service struct {
 	reviews  ReviewGate
 	notifier Notifier
 	photos   PhotoStore
+	earnings Earnings
 	clock    clock.Clock
 }
 
@@ -183,6 +194,7 @@ func NewService(d Deps) *Service {
 		reviews:  d.Reviews,
 		notifier: d.Notifier,
 		photos:   d.Photos,
+		earnings: d.Earnings,
 		clock:    d.Clock,
 	}
 }
@@ -557,6 +569,11 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
 		}
+		// A walk ended early still pays in full: the photo and reason are
+		// the owner's say.
+		if err := s.earnings.RecordWalk(ctx, b.WalkerID, b.ID, b.TotalPrice); err != nil {
+			return err
+		}
 
 		ended = b
 		return nil
@@ -708,6 +725,13 @@ func (s *Service) Cancel(ctx context.Context, p CancelParams) (Booking, error) {
 		b.RefundAmount = refund
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
+		}
+		// What the owner didn't get back of a late cancellation goes to the
+		// walker who held the slot (less the platform fee).
+		if refund != nil && *refund < b.TotalPrice {
+			if err := s.earnings.RecordLateCancellation(ctx, b.WalkerID, b.ID, b.TotalPrice-*refund); err != nil {
+				return err
+			}
 		}
 
 		cancelled = b

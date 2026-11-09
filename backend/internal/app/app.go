@@ -9,6 +9,7 @@ import (
 	"dogwalk/internal/booking"
 	"dogwalk/internal/config"
 	"dogwalk/internal/dog"
+	"dogwalk/internal/earning"
 	"dogwalk/internal/matchmaking"
 	"dogwalk/internal/middleware"
 	"dogwalk/internal/notification"
@@ -30,6 +31,7 @@ type Services struct {
 	Dog         *dog.Service
 	Payment     *payment.Service
 	Booking     *booking.Service
+	Earning     *earning.Service
 	Review      *review.Service
 	Matchmaking *matchmaking.Service
 }
@@ -54,6 +56,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	})
 	paymentService := payment.NewService(payment.NewRepository(db), cfg.FrontendURL, stripeProvider)
 	reviewService := review.NewService(review.NewRepository(db), postgres.NewTxManager(db))
+	earningService := earning.NewService(earning.NewRepository(db))
 
 	bookingService := booking.NewService(booking.Deps{
 		Repo:     booking.NewRepository(db),
@@ -63,6 +66,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Reviews:  reviewService,
 		Notifier: notification.NewService(),
 		Photos:   fileStore,
+		Earnings: earningService,
 		Clock:    clock.Real{},
 	})
 
@@ -74,6 +78,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Dog:         dogService,
 		Payment:     paymentService,
 		Booking:     bookingService,
+		Earning:     earningService,
 		Review:      reviewService,
 		Matchmaking: matchmakingService,
 	}
@@ -95,6 +100,7 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 	user.NewHandler(s.User).RegisterRoutes(authed)
 	dog.NewHandler(s.Dog).RegisterRoutes(authed)
 	booking.NewHandler(s.Booking).RegisterRoutes(authed)
+	earning.NewHandler(s.Earning).RegisterRoutes(authed)
 	review.NewHandler(s.Review).RegisterRoutes(authed)
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
 }

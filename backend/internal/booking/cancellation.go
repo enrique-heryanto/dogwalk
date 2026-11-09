@@ -13,7 +13,8 @@ import "time"
 //     lateCancelWindow before scheduled_at, and lateCancelRefundPercent of the
 //     price inside it - the walker held that slot and turned other walks down.
 //     Until late detection (ST08) exists, that rate also applies after
-//     scheduled_at.
+//     scheduled_at. The part the owner doesn't get back is the walker's
+//     earning (internal/earning, less the platform fee).
 //   - The walker cancelling a confirmed walk always refunds the owner in full,
 //     and must say why.
 const (
