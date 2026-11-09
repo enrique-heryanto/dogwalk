@@ -81,3 +81,28 @@ export function useStartBooking(id: number | null) {
     },
   )
 }
+
+// POST /bookings/:id/end: the photo the walker took at the end (already
+// shrunk), and why they're ending early, if they are and want to say.
+export type EndBookingBody = { photo: File; earlyEndReason: string | null }
+
+// The walker ending a walk (in_progress -> completed). Multipart, since it
+// carries the photo. Merged into the cached /bookings/:id like
+// useStartBooking, then the /bookings list revalidates.
+export function useEndBooking(id: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<Booking, unknown, string | null, EndBookingBody, BookingListItem | undefined>(
+    id === null ? null : `/bookings/${id}`,
+    (path, { arg }) => {
+      const form = new FormData()
+      form.append('photo', arg.photo)
+      if (arg.earlyEndReason) form.append('early_end_reason', arg.earlyEndReason)
+      return api.post<Booking>(`${path}/end`, form)
+    },
+    {
+      populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
+      revalidate: false,
+      onSuccess: () => void mutate('/bookings'),
+    },
+  )
+}

@@ -110,6 +110,12 @@ export type Booking = {
   start_code: string | null // owner's view only; always null for the walker
   started_at: string | null
   ended_at: string | null
+  // Set when the walker ends the walk (ST07). end_photo_url is relative to
+  // the API host. ended_early: it ran under 80% of duration_minutes (derived
+  // by the server); early_end_reason is the walker's why, required then.
+  end_photo_url: string | null
+  early_end_reason: string | null
+  ended_early: boolean
   cancelled_at: string | null
   cancellation_reason: string | null
   is_late: boolean
