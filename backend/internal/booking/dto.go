@@ -2,8 +2,8 @@ package booking
 
 import "time"
 
-// avatarURLPrefix must match the static mount in internal/app.
-const avatarURLPrefix = "/uploads/"
+// uploadURLPrefix must match the static mount in internal/app.
+const uploadURLPrefix = "/uploads/"
 
 // CreateBookingRequest is the body for POST /bookings: the owner tapping
 // "Book" on a walker from the matchmaking list. Price, walk length and
@@ -22,6 +22,15 @@ type CreateBookingRequest struct {
 // owner handed the walker at pickup. len=6 must match startCodeDigits.
 type StartBookingRequest struct {
 	StartCode string `json:"start_code" binding:"required,len=6,numeric"`
+}
+
+// EndBookingRequest is the text part of POST /bookings/:id/end's multipart
+// body; the photo arrives as the "photo" file part. The reason is required
+// when the walk ended early (the service checks that, since it depends on
+// started_at) and dropped otherwise. The json tag is what validation errors
+// report the field as.
+type EndBookingRequest struct {
+	EarlyEndReason *string `form:"early_end_reason" json:"early_end_reason" binding:"omitempty,max=500"`
 }
 
 type BookingResponse struct {
@@ -46,6 +55,9 @@ type BookingResponse struct {
 	StartCode            *string    `json:"start_code"`
 	StartedAt            *time.Time `json:"started_at"`
 	EndedAt              *time.Time `json:"ended_at"`
+	EndPhotoURL          *string    `json:"end_photo_url"`
+	EarlyEndReason       *string    `json:"early_end_reason"`
+	EndedEarly           bool       `json:"ended_early"`
 	CancelledAt          *time.Time `json:"cancelled_at"`
 	CancellationReason   *string    `json:"cancellation_reason"`
 	IsLate               bool       `json:"is_late"`
@@ -80,6 +92,9 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		RespondedAt:          b.RespondedAt,
 		StartedAt:            b.StartedAt,
 		EndedAt:              b.EndedAt,
+		EndPhotoURL:          uploadURL(b.EndPhotoPath),
+		EarlyEndReason:       b.EarlyEndReason,
+		EndedEarly:           endedEarly(b),
 		CancelledAt:          b.CancelledAt,
 		CancellationReason:   b.CancellationReason,
 		IsLate:               b.IsLate,
@@ -135,16 +150,16 @@ type BookingListItemResponse struct {
 	Dog    DogSummaryResponse    `json:"dog"`
 }
 
-func avatarURL(path *string) *string {
+func uploadURL(path *string) *string {
 	if path == nil || *path == "" {
 		return nil
 	}
-	url := avatarURLPrefix + *path
+	url := uploadURLPrefix + *path
 	return &url
 }
 
 func newPersonSummaryResponse(s PersonSummary) PersonSummaryResponse {
-	return PersonSummaryResponse{ID: s.ID, Name: s.Name, AvatarURL: avatarURL(s.AvatarPath)}
+	return PersonSummaryResponse{ID: s.ID, Name: s.Name, AvatarURL: uploadURL(s.AvatarPath)}
 }
 
 // partyOf is the caller's side of a booking they can see. A user can't book
@@ -180,7 +195,7 @@ func newBookingListItemResponse(b ListedBooking, userID int64) BookingListItemRe
 			ID:        b.Dog.ID,
 			Name:      b.Dog.Name,
 			Breed:     b.Dog.Breed,
-			AvatarURL: avatarURL(b.Dog.AvatarPath),
+			AvatarURL: uploadURL(b.Dog.AvatarPath),
 		},
 	}
 }

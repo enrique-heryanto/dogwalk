@@ -130,6 +130,8 @@ CREATE TABLE bookings (
     start_code             TEXT,                         -- set on accept; walker enters it to start (ST06)
     started_at             TIMESTAMPTZ,
     ended_at               TIMESTAMPTZ,
+    end_photo_path         TEXT,                         -- walker's photo at the end of the walk (ST07), relative to UPLOAD_DIR
+    early_end_reason       TEXT,                         -- required (app-enforced) when the walk ran under 80% of duration_minutes; NULL otherwise
     cancelled_at           TIMESTAMPTZ,
     cancellation_reason    TEXT,
     is_late                BOOLEAN NOT NULL,

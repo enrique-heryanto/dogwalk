@@ -46,9 +46,14 @@ type Booking struct {
 	AcceptanceDeadlineAt *time.Time `db:"acceptance_deadline_at"`
 	RespondedAt          *time.Time `db:"responded_at"`
 
-	StartCode          *string    `db:"start_code"`
-	StartedAt          *time.Time `db:"started_at"`
-	EndedAt            *time.Time `db:"ended_at"`
+	StartCode *string    `db:"start_code"`
+	StartedAt *time.Time `db:"started_at"`
+	EndedAt   *time.Time `db:"ended_at"`
+	// Set when the walker ends the walk (ST07). EndPhotoPath is relative to
+	// UPLOAD_DIR; EarlyEndReason is only kept for a walk that ended early
+	// (see endedEarly).
+	EndPhotoPath       *string    `db:"end_photo_path"`
+	EarlyEndReason     *string    `db:"early_end_reason"`
 	CancelledAt        *time.Time `db:"cancelled_at"`
 	CancellationReason *string    `db:"cancellation_reason"`
 	IsLate             bool       `db:"is_late"`

@@ -7,8 +7,15 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"dogwalk/internal/middleware"
+	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/httpx"
+	"dogwalk/pkg/imageupload"
 )
+
+// maxPhotoBytes caps POST /bookings/:id/end's whole multipart body (photo
+// plus reason), applied by middleware.MaxBodySize before anything parses it.
+// The app shrinks photos to a few hundred KB before sending them.
+const maxPhotoBytes = 5 << 20
 
 type BookingService interface {
 	Create(ctx context.Context, params CreateParams) (Booking, string, error)
@@ -16,6 +23,7 @@ type BookingService interface {
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Start(ctx context.Context, params StartParams) (Booking, error)
+	End(ctx context.Context, params EndParams) (Booking, error)
 	Cancel(ctx context.Context, ownerID, bookingID int64) (Booking, error)
 	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
 	List(ctx context.Context, userID int64) ([]ListedBooking, error)
@@ -32,8 +40,8 @@ func NewHandler(service BookingService) *Handler {
 // RegisterRoutes expects an authenticated group. There are no roles: any
 // account can book (as owner) and, with a walker profile, be booked (as
 // walker). Who may act on a booking is decided by which side of it they're
-// on - pay/cancel by its owner, accept/reject/start by its walker - and anyone
-// else gets booking_not_found.
+// on - pay/cancel by its owner, accept/reject/start/end by its walker - and
+// anyone else gets booking_not_found.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
@@ -43,6 +51,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/accept", h.Accept)
 	rg.POST("/bookings/:id/reject", h.Reject)
 	rg.POST("/bookings/:id/start", h.Start)
+	rg.POST("/bookings/:id/end", middleware.MaxBodySize(maxPhotoBytes), h.End)
 }
 
 func (h *Handler) Create(c *gin.Context) {
@@ -162,6 +171,49 @@ func (h *Handler) Start(c *gin.Context) {
 		WalkerID:  walkerID,
 		BookingID: bookingID,
 		StartCode: req.StartCode,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newBookingResponse(b, PartyWalker))
+}
+
+// End is multipart: the "photo" file and early_end_reason (required only
+// for a walk ending early, which the service decides). The
+// file is read first, so an oversized body is reported as photo_too_large
+// rather than as a malformed form.
+func (h *Handler) End(c *gin.Context) {
+	walkerID, bookingID, ok := callerAndBookingID(c)
+	if !ok {
+		return
+	}
+
+	fh, err := c.FormFile(photoFormField)
+	if err != nil {
+		httpx.Error(c, imageupload.ResolveFormFileError(photoFormField, maxPhotoBytes, err))
+		return
+	}
+
+	var req EndBookingRequest
+	if err := c.ShouldBind(&req); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(req, err))
+		return
+	}
+
+	f, err := fh.Open()
+	if err != nil {
+		httpx.Error(c, apperr.Internal("photo_read_failed", "could not read the uploaded file", err))
+		return
+	}
+	defer f.Close()
+
+	b, err := h.service.End(c.Request.Context(), EndParams{
+		WalkerID:       walkerID,
+		BookingID:      bookingID,
+		Photo:          f,
+		EarlyEndReason: req.EarlyEndReason,
 	})
 	if err != nil {
 		httpx.Error(c, err)

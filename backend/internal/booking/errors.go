@@ -77,6 +77,17 @@ func errTooEarlyToStart() *apperr.Error {
 	return apperr.Conflict("too_early_to_start", "this walk can't be started yet")
 }
 
+func errBookingNotEndable() *apperr.Error {
+	return apperr.Conflict("booking_not_endable", "this walk can't be ended")
+}
+
+// errEarlyEndReasonRequired is a walk ended before earlyEndRatio of its length
+// with no reason. It depends on the stored started_at, so it's a conflict
+// rather than a field validation error.
+func errEarlyEndReasonRequired() *apperr.Error {
+	return apperr.Conflict("early_end_reason_required", "say why you're ending this walk early")
+}
+
 func errInvalidStartCode() *apperr.Error {
 	return apperr.Conflict("invalid_start_code", "that start code is incorrect")
 }

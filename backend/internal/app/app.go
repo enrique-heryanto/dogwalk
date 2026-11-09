@@ -38,11 +38,11 @@ type Services struct {
 // declare on each other. It registers nothing, so cmd/worker can use it
 // without an HTTP server.
 func WireServices(cfg config.Config, db *sqlx.DB) Services {
-	avatarStore := storage.NewLocalStore(cfg.UploadDir)
+	fileStore := storage.NewLocalStore(cfg.UploadDir)
 
 	authService := auth.NewService(auth.NewRepository(db), cfg.JWTSecret, cfg.JWTTTL)
-	userService := user.NewService(user.NewRepository(db), avatarStore)
-	dogService := dog.NewService(dog.NewRepository(db), avatarStore, clock.Real{})
+	userService := user.NewService(user.NewRepository(db), fileStore)
+	dogService := dog.NewService(dog.NewRepository(db), fileStore, clock.Real{})
 
 	stripeProvider := payment.NewStripeProvider(payment.StripeOptions{
 		SecretKey:       cfg.Stripe.SecretKey,
@@ -62,6 +62,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Dogs:     dogService,
 		Reviews:  reviewService,
 		Notifier: notification.NewService(),
+		Photos:   fileStore,
 		Clock:    clock.Real{},
 	})
 

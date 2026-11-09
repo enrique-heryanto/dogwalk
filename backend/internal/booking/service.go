@@ -6,13 +6,16 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
+	"strings"
 	"time"
 
 	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/clock"
 	"dogwalk/pkg/geo"
+	"dogwalk/pkg/imageupload"
 	"dogwalk/pkg/schedule"
 )
 
@@ -36,6 +39,17 @@ const (
 	// confirmed walk (ST06). There's no upper bound yet: a walk that never
 	// starts is for late detection (ST08) and cancellation (ST05) to handle.
 	startEarlyWindow = 15 * time.Minute
+	// earlyEndRatio flags a walk that ran under this share of its
+	// duration_minutes as ended early (ST07). The walker may still end it -
+	// the flag, their required reason and the end photo are what the owner
+	// sees. It's derived on read (endedEarly), never stored, so changing it
+	// re-labels past walks too.
+	earlyEndRatio = 0.8
+	// walkPhotoDir is the sub-directory of UPLOAD_DIR end-of-walk photos go to.
+	walkPhotoDir = "walk-photos"
+	// photoFormField is the multipart field the end photo arrives in; upload
+	// error codes are prefixed with it (photo_required, photo_too_large, ...).
+	photoFormField = "photo"
 	// maxPickupDistanceKm caps the walker's own service_radius_km, the
 	// distance that decides whether they can take a booking. It's the largest
 	// radius a walker profile accepts (user's max=50), so it only bites on a
@@ -119,6 +133,12 @@ type Notifier interface {
 	Notify(ctx context.Context, userID int64, kind, message string, bookingID int64)
 }
 
+// PhotoStore keeps the end-of-walk photos (internal/platform/storage).
+type PhotoStore interface {
+	Save(ctx context.Context, relPath string, r io.Reader) error
+	Delete(ctx context.Context, relPath string) error
+}
+
 // Deps are the Service's collaborators, all wired by internal/app.
 type Deps struct {
 	Repo     Repository
@@ -127,6 +147,7 @@ type Deps struct {
 	Dogs     DogReader
 	Reviews  ReviewGate
 	Notifier Notifier
+	Photos   PhotoStore
 	Clock    clock.Clock
 }
 
@@ -148,6 +169,7 @@ type Service struct {
 	dogs     DogReader
 	reviews  ReviewGate
 	notifier Notifier
+	photos   PhotoStore
 	clock    clock.Clock
 }
 
@@ -159,6 +181,7 @@ func NewService(d Deps) *Service {
 		dogs:     d.Dogs,
 		reviews:  d.Reviews,
 		notifier: d.Notifier,
+		photos:   d.Photos,
 		clock:    d.Clock,
 	}
 }
@@ -473,6 +496,105 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 		fmt.Sprintf("Walk %s has started", started.Code), started.ID)
 
 	return started, nil
+}
+
+type EndParams struct {
+	WalkerID       int64
+	BookingID      int64
+	Photo          io.Reader
+	EarlyEndReason *string
+}
+
+// End is the walker finishing a walk (ST07): it moves to completed with the
+// photo they took at the end. There's no minimum length and no owner
+// approval - a walk that ran short is flagged instead (endedEarly), and then
+// the walker must say why (early_end_reason_required). A full-length walk
+// needs no reason; one sent anyway is dropped.
+//
+// The photo is checked before anything else, and only written once the
+// booking is known to be endable (status, reason), so a refused end never
+// leaves a file behind. If the transaction fails after the write, the file
+// is deleted.
+func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
+	relPath, photo, err := imageupload.Prepare(p.Photo, walkPhotoDir)
+	if err != nil {
+		return Booking{}, imageupload.ResolveError(photoFormField, err)
+	}
+
+	saved := false
+	var ended Booking
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		b, err := s.lockBooking(ctx, PartyWalker, p.WalkerID, p.BookingID)
+		if err != nil {
+			return err
+		}
+		if b.Status != StatusInProgress {
+			return errBookingNotEndable()
+		}
+
+		now := s.clock.Now()
+		b.Status = StatusCompleted
+		b.EndedAt = &now
+		b.EarlyEndReason = nil
+		if endedEarly(b) {
+			reason := ""
+			if p.EarlyEndReason != nil {
+				reason = strings.TrimSpace(*p.EarlyEndReason)
+			}
+			if reason == "" {
+				return errEarlyEndReasonRequired()
+			}
+			b.EarlyEndReason = &reason
+		}
+
+		if err := s.photos.Save(ctx, relPath, photo); err != nil {
+			return apperr.Internal("photo_store_failed", "could not save the photo", err)
+		}
+		saved = true
+		b.EndPhotoPath = &relPath
+
+		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+			return err
+		}
+
+		ended = b
+		return nil
+	})
+	if err != nil {
+		if saved {
+			if delErr := s.photos.Delete(ctx, relPath); delErr != nil {
+				log.Printf("walk photo cleanup failed for %q: %v", relPath, delErr)
+			}
+		}
+		return Booking{}, resolve(err, "booking_end_failed", "could not end the walk")
+	}
+
+	msg := fmt.Sprintf("Walk %s is done", ended.Code)
+	if endedEarly(ended) {
+		msg = fmt.Sprintf("Walk %s ended early (%d of %d min)", ended.Code, walkedMinutes(ended), ended.DurationMinutes)
+	}
+	s.notifier.Notify(ctx, ended.OwnerID, "walk_completed", msg, ended.ID)
+
+	return ended, nil
+}
+
+// walkedMinutes is how long a finished walk ran, in whole minutes (rounded
+// down); 0 until it has both started and ended.
+func walkedMinutes(b Booking) int {
+	if b.StartedAt == nil || b.EndedAt == nil {
+		return 0
+	}
+	return int(b.EndedAt.Sub(*b.StartedAt) / time.Minute)
+}
+
+// endedEarly reports whether a finished walk ran under earlyEndRatio of its
+// duration_minutes. False until it has ended.
+func endedEarly(b Booking) bool {
+	if b.StartedAt == nil || b.EndedAt == nil {
+		return false
+	}
+	planned := time.Duration(float64(b.DurationMinutes) * earlyEndRatio * float64(time.Minute))
+	return b.EndedAt.Sub(*b.StartedAt) < planned
 }
 
 // Reject is the walker declining a paid booking; the owner is refunded.
