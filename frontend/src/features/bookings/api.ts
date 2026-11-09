@@ -102,7 +102,8 @@ export function useEndBooking(id: number | null) {
     {
       populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
       revalidate: false,
-      onSuccess: () => void mutate('/bookings'),
+      // A completed walk adds to the walker's earnings.
+      onSuccess: () => void Promise.all([mutate('/bookings'), mutate('/earnings')]),
     },
   )
 }
@@ -127,7 +128,8 @@ export function useCancelBooking(id: number | null) {
     {
       populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
       revalidate: false,
-      onSuccess: () => void mutate('/bookings'),
+      // A late cancellation adds the kept share to the walker's earnings.
+      onSuccess: () => void Promise.all([mutate('/bookings'), mutate('/earnings')]),
     },
   )
 }

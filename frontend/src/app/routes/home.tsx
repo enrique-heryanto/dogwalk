@@ -14,6 +14,8 @@ import { useDogs } from '@/features/dogs/api'
 import { MyDogsCard } from '@/features/dogs/components/my-dogs-card'
 import { useMe } from '@/features/profile/api'
 import { WalkerProfileCard } from '@/features/walker-profile/components/walker-profile-card'
+import { useEarnings } from '@/features/earnings/api'
+import { EarningsCard } from '@/features/earnings/components/earnings-card'
 import { useWalkerProfile } from '@/features/walker-profile/api'
 import { useNow } from '@/hooks/use-now'
 import { isUnauthenticated } from '@/lib/api-client'
@@ -31,6 +33,7 @@ export default function HomeRoute() {
   const dogs = useDogs()
   const walkerProfile = useWalkerProfile()
   const bookings = useBookings()
+  const earnings = useEarnings()
   const now = useNow()
 
   // No auth guard exists yet. A 401 from any of these means the session is
@@ -143,6 +146,18 @@ export default function HomeRoute() {
             {(profile) => <WalkerProfileCard profile={profile} />}
           </QueryState>
         </div>
+
+        {/* Walkers only: anyone with a walker profile. An account that
+            stopped walking still has one, so its past earnings stay here. */}
+        {walkerProfile.data && (
+          <QueryState
+            query={earnings}
+            what="your earnings"
+            placeholder={<Skeleton className="h-[74px]" />}
+          >
+            {(data) => <EarningsCard earnings={data} />}
+          </QueryState>
+        )}
       </div>
 
       <section aria-labelledby="upcoming-heading" className="flex flex-col gap-3">

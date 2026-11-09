@@ -31,6 +31,8 @@ export const paths = {
   bookingPayment: (id: number) => `/bookings/${id}/payment`,
   // Every booking from both sides, ongoing and past (nav tab, Home's See all).
   history: '/history',
+  // The walker earnings ledger (Home's Earnings tile).
+  earnings: '/earnings',
 
   // Planned: already linked to (dashboard, booking wizard) but not in app/router.tsx yet, so they
   // show the not-found page until their route lands.

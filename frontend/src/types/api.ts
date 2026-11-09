@@ -233,3 +233,29 @@ export type ReviewPage = {
   reviews: Review[]
   next_cursor: number | null
 }
+
+// GET /earnings: the caller's walker earnings ledger, newest first. Amounts
+// are whole rupiah; amount = gross_amount - fee_amount. A ledger, not a
+// payout: the money stays with the platform until payouts exist.
+export type EarningKind = 'walk' | 'late_cancellation'
+
+export type Earning = {
+  id: number
+  booking_id: number
+  booking_code: string
+  scheduled_at: string
+  dog_name: string
+  owner_name: string
+  kind: EarningKind
+  gross_amount: number
+  fee_amount: number
+  amount: number
+  created_at: string
+}
+
+export type Earnings = {
+  total_amount: number
+  // The rate new earnings are charged; each entry carries its actual fee.
+  platform_fee_percent: number
+  earnings: Earning[]
+}
