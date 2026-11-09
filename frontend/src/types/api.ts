@@ -118,6 +118,13 @@ export type Booking = {
   ended_early: boolean
   cancelled_at: string | null
   cancellation_reason: string | null
+  cancelled_by: BookingSide | null
+  refund_amount: number | null // whole rupiah back to the owner on cancelling; null if nothing was paid
+  // The cancellation policy as it applies now, for the owner of a confirmed
+  // booking (null otherwise): a full refund before free_cancellation_until,
+  // late_cancellation_refund after it. The numbers live only in the backend.
+  free_cancellation_until: string | null
+  late_cancellation_refund: number | null
   is_late: boolean
   owner_reviewed_at: string | null
   walker_reviewed_at: string | null

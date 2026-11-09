@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { UserAvatar } from '@/components/user-avatar'
-import type { BookingListItem } from '@/types/api'
+import type { BookingListItem, BookingSide } from '@/types/api'
 import { assetUrl, formatRupiah, formatSlot, formatTime } from '@/utils/format'
+import { canCancel } from '../cancel'
 import { walkedMinutes } from '../end-walk'
 import { sideOf } from '../status'
+import { CancelBooking } from './cancel-booking'
 import { EndWalk } from './end-walk'
 import { PaymentDue } from './payment-due'
 import { StartWalk } from './start-walk'
@@ -22,7 +24,8 @@ export type PaymentAction = {
 // While it's unpaid, the owner also gets a countdown and Continue payment;
 // once confirmed, the owner sees the start code and the walker gets Start walk;
 // in progress, both sides see its progress and the walker gets End walk. A finished walk shows both sides its
-// summary: the walker's end photo, how long it ran, and any early end.
+// summary: the walker's end photo, how long it ran, and any early end. Until
+// the walk starts, either side can cancel it from a card at the bottom.
 export function BookingDetails({
   booking,
   userId,
@@ -33,7 +36,8 @@ export function BookingDetails({
   payment: PaymentAction
 }) {
   const { dog, owner, walker } = booking
-  const isOwner = sideOf(booking, userId) === 'pet-owner'
+  const side = sideOf(booking, userId)
+  const isOwner = side === 'pet-owner'
   const other = isOwner ? walker : owner
 
   const title = isOwner ? `${dog.name} with ${walker.name}` : `Walking ${dog.name} for ${owner.name}`
@@ -81,10 +85,19 @@ export function BookingDetails({
         {showEndWalk && <EndWalk booking={booking} />}
 
         {booking.cancelled_at && (
-          <p className="text-helper text-text-muted">
-            Cancelled {formatSlot(booking.cancelled_at)}
-            {booking.cancellation_reason && `: ${booking.cancellation_reason}`}
-          </p>
+          <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-muted p-4">
+            <p className="text-sm font-bold text-text-label">
+              {cancelledByLabel(booking, side)} · {formatSlot(booking.cancelled_at)}
+            </p>
+            {booking.cancellation_reason && (
+              <p className="text-helper break-words text-text-muted">
+                {booking.cancellation_reason}
+              </p>
+            )}
+            {booking.refund_amount !== null && (
+              <p className="text-helper text-text-muted">{refundLabel(booking, isOwner)}</p>
+            )}
+          </div>
         )}
       </section>
 
@@ -122,6 +135,8 @@ export function BookingDetails({
           <p className="break-words whitespace-pre-line">{booking.instructions}</p>
         </Card>
       )}
+
+      {canCancel(booking, side) && <CancelBooking booking={booking} side={side} />}
     </div>
   )
 }
@@ -155,6 +170,29 @@ function WalkSummary({ booking }: { booking: BookingListItem }) {
       )}
     </Card>
   )
+}
+
+// The owner's refund on a cancelled booking, worded for the viewer: "Refunded
+// Rp 25.000 of Rp 50.000" to the owner, "Gita was refunded in full" to the walker.
+function refundLabel(b: BookingListItem, isOwner: boolean) {
+  const amount = b.refund_amount ?? 0
+  const full = amount === b.total_price
+  if (isOwner) {
+    return full
+      ? `Refunded in full · ${formatRupiah(amount)}`
+      : `Refunded ${formatRupiah(amount)} of ${formatRupiah(b.total_price)}`
+  }
+  return full
+    ? `${b.owner.name} was refunded in full`
+    : `${b.owner.name} was refunded ${formatRupiah(amount)} of ${formatRupiah(b.total_price)}`
+}
+
+// "Cancelled by you", "Cancelled by Ana", or just "Cancelled" for bookings
+// cancelled before it was recorded who did.
+function cancelledByLabel(b: BookingListItem, side: BookingSide) {
+  if (!b.cancelled_by) return 'Cancelled'
+  if (b.cancelled_by === side) return 'Cancelled by you'
+  return `Cancelled by ${b.cancelled_by === 'walker' ? b.walker.name : b.owner.name}`
 }
 
 function Card({ title, children }: { title: string; children: ReactNode }) {

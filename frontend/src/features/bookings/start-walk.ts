@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ApiError } from '@/lib/api-client'
 import { genericErrorMessage } from '@/lib/form-errors'
 import type { Booking } from '@/types/api'
-import { formatSlot, formatTime } from '@/utils/format'
+import { formatTimeOrSlot } from '@/utils/format'
 
 // The start walk form's only input. Mirrors POST /bookings/:id/start's rule:
 // exactly 6 digits.
@@ -24,19 +24,9 @@ const startEarlyWindowMs = startEarlyMinutes * 60_000
 export const startOpensAt = (b: Pick<Booking, 'scheduled_at'>) =>
   Date.parse(b.scheduled_at) - startEarlyWindowMs
 
-// When starting opens, for a walker waiting on it: just the time if that's
-// today ("16:12"), else with the day ("Tue, 10 Nov · 16:12"), so a walk
-// booked days ahead doesn't read as starting today.
-function formatOpensAt(opensAt: number, now: number) {
-  const iso = new Date(opensAt).toISOString()
-  return new Date(opensAt).toDateString() === new Date(now).toDateString()
-    ? formatTime(iso)
-    : formatSlot(iso)
-}
-
 // Explains when a not-yet-open walk can be started, and why then.
 export const startOpensMessage = (opensAt: number, now: number) =>
-  `You can start from ${formatOpensAt(opensAt, now)}, ${startEarlyMinutes} minutes before pickup.`
+  `You can start from ${formatTimeOrSlot(new Date(opensAt).toISOString(), now)}, ${startEarlyMinutes} minutes before pickup.`
 
 // Form-level copy for a failed start. invalid_start_code is shown on the
 // field, and booking_not_startable refetches the booking, so neither lands here.

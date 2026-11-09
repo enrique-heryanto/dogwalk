@@ -28,6 +28,14 @@ export function formatSlot(iso: string) {
 // Time of day only: "12:30".
 export const formatTime = (iso: string) => time.format(new Date(iso))
 
+// A moment relative to now: just the time if it's today ("16:12"), else with
+// the day ("Tue, 10 Nov · 16:12"), so a time days away doesn't read as today.
+export function formatTimeOrSlot(iso: string, now: number) {
+  return new Date(iso).toDateString() === new Date(now).toDateString()
+    ? formatTime(iso)
+    : formatSlot(iso)
+}
+
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
 // A calendar date in the viewer's timezone: "5 Aug 2026".

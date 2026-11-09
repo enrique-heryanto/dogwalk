@@ -106,3 +106,28 @@ export function useEndBooking(id: number | null) {
     },
   )
 }
+
+// POST /bookings/:id/cancel: why, optional for the owner, required for the walker.
+export type CancelBookingBody = { reason: string | null }
+
+// Either side cancelling (the server decides which side the caller is and
+// the refund). Merged into the cached /bookings/:id like useStartBooking,
+// then the /bookings list revalidates.
+export function useCancelBooking(id: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<
+    Booking,
+    unknown,
+    string | null,
+    CancelBookingBody,
+    BookingListItem | undefined
+  >(
+    id === null ? null : `/bookings/${id}`,
+    (path, { arg }) => api.post<Booking>(`${path}/cancel`, arg),
+    {
+      populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
+      revalidate: false,
+      onSuccess: () => void mutate('/bookings'),
+    },
+  )
+}
