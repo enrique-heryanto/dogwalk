@@ -6,9 +6,10 @@ noted.
 
 There are no account roles. Every account can book walks as a pet owner, and
 is a walker if it has a [walker profile](#4-walker-profile-mewalker-profile).
-Where an action belongs to one side of a booking (pay/cancel: its owner;
-accept/reject: its walker), that's decided by the booking's `owner_id` /
-`walker_id`, and anyone else gets `404 booking_not_found`.
+Where an action belongs to one side of a booking (pay: its owner;
+accept/reject/start/owner-missing/end: its walker; cancel: either), that's
+decided by the booking's `owner_id` / `walker_id`, and anyone else gets
+`404 booking_not_found`.
 
 | Method | Path | Auth | Success |
 |---|---|---|---|
@@ -38,6 +39,10 @@ accept/reject: its walker), that's decided by the booking's `owner_id` /
 | POST | `/bookings/:id/cancel` | cookie | 200 |
 | POST | `/bookings/:id/accept` | cookie | 200 |
 | POST | `/bookings/:id/reject` | cookie | 200 |
+| POST | `/bookings/:id/start` | cookie | 200 |
+| POST | `/bookings/:id/owner-missing` | cookie | 200 |
+| POST | `/bookings/:id/end` | cookie | 200 |
+| GET | `/earnings` | cookie | 200 |
 | POST | `/bookings/:id/reviews` | cookie | 201 |
 | GET | `/users/:id/reviews` | cookie | 200 |
 | GET | `/dogs/:id/reviews` | cookie | 200 |
@@ -824,26 +829,45 @@ GET /api/v1/walkers?dog_id=3&lat=-6.2297&lng=106.8295&scheduled_at=2026-11-10T03
 
 ### Lifecycle
 
-```
-awaiting_payment ──pay webhook──▶ pending ──accept──▶ confirmed ─▶ in_progress ─▶ completed
-       │                            │
-       ├─ cancel ─▶ cancelled       ├─ cancel ─▶ cancelled   (refunded)
-       └─ 30 min unpaid ─▶          ├─ reject ─▶ rejected    (refunded)
-          payment_expired           └─ 20 min unanswered ─▶ expired (refunded)
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_payment: POST /bookings
+    awaiting_payment --> pending: payment webhook
+    awaiting_payment --> payment_expired: unpaid 30 min (+2 min grace)
+    awaiting_payment --> cancelled: owner cancels
+    pending --> confirmed: walker accepts
+    pending --> rejected: walker rejects (refunded)
+    pending --> expired: unanswered 20 min (refunded)
+    pending --> cancelled: owner cancels (refunded)
+    confirmed --> in_progress: walker starts (start code)
+    confirmed --> cancelled: either side cancels, or no-show
+    in_progress --> completed: walker ends, or auto-end
 ```
 
-`in_progress` and `completed` exist as statuses but no endpoint moves a
-booking there yet.
+Time limits are enforced both by the endpoints and by a worker that runs
+every minute, so a booking moves on even if nobody calls the API. Times use
+**T** = `scheduled_at`, **d** = `duration_minutes`, **R** = `owner_missing_at`
+(walker tapped "I'm here, owner isn't"), **S** = `started_at`.
 
 | Rule | Value |
 |---|---|
 | Price | flat Rp 50.000 (`total_price: 50000`) |
-| Payment window | 30 min from creation (`payment_deadline_at`) |
-| Walker acceptance window | 20 min from payment (`acceptance_deadline_at`) |
 | `scheduled_at` grid | on `:00` or `:30` |
 | `scheduled_at` range | ≥ 60 min from now, ≤ 7 days from now |
 | Walker ↔ pickup distance | within the walker's `service_radius_km` (≤ 50 km) |
 | Walk length | dog's `avg_walk_time_minutes`, snapshotted as `duration_minutes` |
+| Payment window | 30 min from creation (`payment_deadline_at`), plus 2 min grace for a late webhook |
+| Walker acceptance window | 20 min from payment (`acceptance_deadline_at`) |
+| Owner free cancellation | until T − 2 h; then 50% back (`free_cancellation_until`, `late_cancellation_refund`) |
+| Start opens | T − 15 min |
+| Late | not started by `late_at` = min(T + 15 min, T + d) → `is_late: true`, owner can cancel for 100% |
+| "I'm here, owner isn't" | walker can report from T until `late_at`; owner must hand over the code by `owner_deadline_at` = min(R + 15 min, T + d) |
+| Walker no-show | not started by T + d → cancelled by the system, owner refunded 100% |
+| Owner no-show | reported and not started by `owner_deadline_at` → cancelled by the system, owner refunded 50%, walker earns the rest |
+| Ended early | walked < 80% of d → `ended_early: true`, `early_end_reason` required |
+| End reminder | still in progress at S + d + 15 min → walker reminded once |
+| Auto-end | still in progress at S + 2d → completed by the system (`ended_by: "system"`, no photo) |
+| Late penalty | a late walk that's completed refunds 20% of the walker's earning to the owner (`refund_amount`) |
 
 ### Visibility
 
@@ -854,9 +878,10 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 - As **walker**, the caller sees only bookings sent to them **that have been
   paid** (`paid_at` not null). An unpaid/expired-unpaid booking is invisible
   to the walker and returns `404 booking_not_found`.
-- `GET /bookings` and `GET /bookings/:id` show both sides. Pay and cancel only
-  find bookings where the caller is the owner; accept and reject only those
-  where they're the (paid) walker. Anything else is `404 booking_not_found`.
+- `GET /bookings` and `GET /bookings/:id` show both sides. Pay only finds
+  bookings where the caller is the owner; accept, reject, start, owner-missing
+  and end only those where they're the (paid) walker; cancel works for either
+  side. Anything else is `404 booking_not_found`.
 - Someone else's booking, a missing id and a non-integer id all return
   `404 booking_not_found`.
 
@@ -866,32 +891,43 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 {
   "id": 1,
   "code": "DOREMIFA",
-  "status": "awaiting_payment",
+  "status": "confirmed",
   "owner_id": 1,
   "walker_id": 2,
   "dog_id": 1,
-  "scheduled_at": "2026-10-14T09:00:00Z",
-  "duration_minutes": 45,
+  "scheduled_at": "2026-10-14T07:00:00Z",
+  "duration_minutes": 60,
   "address": "Jl. Sudirman 1",
   "latitude": -6.21,
   "longitude": 106.82,
   "instructions": null,
   "total_price": 50000,
   "requested_at": "2026-10-13T10:00:00Z",
-  "payment_deadline_at": "2026-10-13T10:10:00Z",
-  "paid_at": null,
-  "acceptance_deadline_at": null,
-  "responded_at": null,
-  "start_code": null,
+  "payment_deadline_at": "2026-10-13T10:30:00Z",
+  "paid_at": "2026-10-13T10:05:00Z",
+  "acceptance_deadline_at": "2026-10-13T10:25:00Z",
+  "responded_at": "2026-10-13T10:12:00Z",
+  "start_code": "481930",
+  "owner_missing_at": null,
+  "owner_deadline_at": null,
+  "late_at": "2026-10-14T07:15:00Z",
   "started_at": null,
   "ended_at": null,
+  "ended_by": null,
+  "end_photo_url": null,
+  "early_end_reason": null,
+  "ended_early": false,
   "cancelled_at": null,
   "cancellation_reason": null,
+  "cancelled_by": null,
+  "refund_amount": null,
+  "free_cancellation_until": "2026-10-14T05:00:00Z",
+  "late_cancellation_refund": 25000,
   "is_late": false,
   "owner_reviewed_at": null,
   "walker_reviewed_at": null,
   "created_at": "2026-10-13T10:00:00Z",
-  "updated_at": "2026-10-13T10:00:00Z"
+  "updated_at": "2026-10-13T10:12:00Z"
 }
 ```
 
@@ -902,7 +938,18 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 | `paid_at`, `acceptance_deadline_at` | set when the payment webhook confirms |
 | `responded_at` | set on accept/reject |
 | `start_code` | 6 digits, set on accept. **Only shown to the owner** — always `null` in the walker's view |
-| `cancelled_at` | set on cancel |
+| `owner_missing_at` | when the walker reported the owner missing; `null` if they didn't |
+| `owner_deadline_at` | while `confirmed` and reported: when the owner must have handed over the code by. `null` otherwise |
+| `late_at` | while `confirmed`, not late and not reported: when the walk becomes late (and reporting closes). `null` otherwise |
+| `started_at`, `ended_at` | set on start / end (or auto-end) |
+| `ended_by` | `"walker"` or `"system"` (auto-ended); `null` until completed |
+| `end_photo_url` | the walker's end-of-walk photo, relative to the API host (`/uploads/walk-photos/…`); `null` if auto-ended |
+| `early_end_reason`, `ended_early` | `ended_early` is derived: the walk ran under 80% of `duration_minutes`. The reason is only kept then |
+| `cancelled_at`, `cancellation_reason` | set on cancel |
+| `cancelled_by` | `"pet-owner"`, `"walker"`, or `"system"` (no-show; `owner_missing_at` set means it was the owner's) |
+| `refund_amount` | whole rupiah back to the owner: on a cancel, or a late walk's penalty on completion. `null` if nothing was refunded |
+| `free_cancellation_until`, `late_cancellation_refund` | **Owner's view of a `confirmed`, not-late booking only**: a full refund before `free_cancellation_until`, `late_cancellation_refund` after. `null` otherwise (a pending or late booking always refunds in full) |
+| `is_late` | the walker hadn't started by `late_at`. Stays `true` once set |
 | `owner_reviewed_at`, `walker_reviewed_at` | set when that side submits its post-walk review. A `completed` booking with the caller's side still `null` is what `409 pending_review` is about |
 | Every nullable field | always present in the JSON, `null` when unset |
 
@@ -1051,20 +1098,35 @@ Unlike create, `checkout_url` is never `null` here.
 | 409 | `payment_already_made` | Paid, but the confirmation webhook hasn't landed yet — poll the booking |
 | 500 | `booking_pay_failed`, `payment_read_failed`, `checkout_create_failed`, `payment_record_failed` | |
 
-### POST `/bookings/:id/cancel` — the booking's owner
+### POST `/bookings/:id/cancel` — either side
 
-Allowed only from `awaiting_payment` (checkout is closed) or `pending`
-(payment refunded, walker notified). No request body. Cancelling a
-`confirmed` walk isn't supported yet.
+Who's cancelling comes from the booking's `owner_id` / `walker_id`. Optional
+JSON body; an empty body is fine.
 
-**200 OK** → `{ "data": <Booking, status "cancelled", cancelled_at set> }`
+| Field | Type | Rules |
+|---|---|---|
+| `reason` | string \| null | max 500 chars. Optional for the owner, **required for the walker** |
+
+| Caller | Allowed from | Refund to owner | Walker earns |
+|---|---|---|---|
+| Owner | `awaiting_payment` | nothing was paid; checkout is closed | – |
+| Owner | `pending` | 100% | – |
+| Owner | `confirmed`, before T − 2 h | 100% | – |
+| Owner | `confirmed`, from T − 2 h (not late) | 50% (`late_cancellation_refund`) | the rest, less the platform fee |
+| Owner | `confirmed`, late (`is_late` or past `late_at`) | 100% | – |
+| Walker | `confirmed` only (reject a `pending` one instead) | 100% | – |
+
+**200 OK** → `{ "data": <Booking, status "cancelled", cancelled_at, cancelled_by and refund_amount set> }`
 
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
+| 400 | `malformed_request` | Bad JSON |
+| 422 | `validation_failed` | `reason` over 500 chars |
 | 404 | `booking_not_found` | |
-| 409 | `booking_not_cancellable` | Any status other than `awaiting_payment` / `pending` |
-| 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `payment_update_failed`, `refund_failed`, `refund_record_failed` | |
+| 409 | `booking_not_cancellable` | Owner: status isn't `awaiting_payment` / `pending` / `confirmed`. Walker: status isn't `confirmed` |
+| 409 | `cancellation_reason_required` | Walker sent no (or a blank) `reason` |
+| 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `payment_update_failed`, `refund_failed`, `refund_record_failed`, `earning_record_failed` | |
 
 ### POST `/bookings/:id/accept` — the booking's walker
 
@@ -1099,9 +1161,151 @@ Declines a paid booking; the owner is refunded. No request body.
 | 409 | `acceptance_window_expired` | |
 | 500 | `booking_reject_failed`, `refund_failed`, `refund_record_failed` | |
 
+### POST `/bookings/:id/start` — the booking's walker
+
+The walker enters the start code the owner hands over at pickup (ST06); the
+walk moves to `in_progress`. Opens at T − 15 min and closes at T + d, or at
+`owner_deadline_at` if the walker reported the owner missing. Starting after
+`late_at` (without a report) sets `is_late: true`. A wrong code changes
+nothing and isn't counted.
+
+**Request** — `application/json`
+
+| Field | Type | Rules |
+|---|---|---|
+| `start_code` | string | required, exactly 6 digits |
+
+**200 OK** → `{ "data": <Booking, status "in_progress", started_at set> }`
+
+| Status | `code` | When (in the order they're checked) |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 400 | `malformed_request` | Bad JSON |
+| 422 | `validation_failed` | `start_code` missing or not 6 digits |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_startable` | Status isn't `confirmed` (already started, cancelled, …) |
+| 409 | `too_early_to_start` | Before T − 15 min |
+| 409 | `start_window_closed` | At or after T + d, or `owner_deadline_at` once reported |
+| 409 | `invalid_start_code` | Code doesn't match |
+| 500 | `booking_start_failed` | |
+
+### POST `/bookings/:id/owner-missing` — the booking's walker
+
+"I'm here, owner isn't": the walker is at pickup and the owner hasn't handed
+over the start code. No request body. Allowed from T until the walk would be
+late (`late_at`). From then on:
+
+- the walk can't become late (`late_at` turns `null`, `is_late` stays `false`);
+- the owner is notified and must hand over the code by `owner_deadline_at` =
+  min(R + 15 min, T + d);
+- if it's still not started by then, the system cancels it as an owner
+  no-show (`cancelled_by: "system"`, owner refunded 50%, walker earns the rest
+  as an `owner_no_show` earning).
+
+Reporting again changes nothing and returns the booking as it is.
+
+**200 OK** → `{ "data": <Booking, owner_missing_at and owner_deadline_at set> }`
+
+| Status | `code` | When (in the order they're checked) |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_startable` | Status isn't `confirmed` |
+| 409 | `too_early_to_report` | Before T |
+| 409 | `report_window_closed` | The walk is already late (`is_late`, or past `late_at`) |
+| 500 | `owner_missing_report_failed` | |
+
+### POST `/bookings/:id/end` — the booking's walker
+
+Finishes a walk in progress (ST07) with a photo taken at the end; it moves to
+`completed` and the walker's earning is recorded (see [Earnings](#8-earnings)).
+No minimum length and no owner approval: a walk that ran under 80% of
+`duration_minutes` comes back `ended_early: true` and needs a reason. If the
+walk was late, 20% of the walker's earning is refunded to the owner and shown
+as `refund_amount`.
+
+**Request** — `multipart/form-data`, whole body ≤ 5 MB
+
+| Field | Type | Rules |
+|---|---|---|
+| `photo` | file | required; JPEG, PNG or WebP, detected from the bytes |
+| `early_end_reason` | string | max 500 chars. Required when the walk ended early; ignored (dropped) otherwise |
+
+**200 OK** → `{ "data": <Booking, status "completed", ended_at, ended_by "walker" and end_photo_url set> }`
+
+| Status | `code` | When (in the order they're checked) |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 422 | `photo_too_large` | Body over 5 MB |
+| 422 | `photo_required` | No `photo` part |
+| 400 | `malformed_request` | Not a valid multipart form |
+| 422 | `validation_failed` | `early_end_reason` over 500 chars |
+| 422 | `photo_empty`, `photo_unsupported_type` | Empty file, or not JPEG/PNG/WebP |
+| 404 | `booking_not_found` | |
+| 409 | `booking_not_endable` | Status isn't `in_progress` (incl. already auto-ended) |
+| 409 | `early_end_reason_required` | Ended early without a reason |
+| 500 | `booking_end_failed`, `photo_read_failed`, `photo_store_failed`, `earning_record_failed`, `refund_failed`, `refund_record_failed` | |
+
 ---
 
-## 8. Reviews
+## 8. Earnings
+
+### GET `/earnings`
+
+The caller's walker earnings ledger: one entry per booking that paid them,
+newest first, and the total. Any account can call it; one that never walked
+gets an empty list. It's a ledger, not a payout — the money stays with the
+platform until payouts exist. Amounts are whole rupiah.
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "total_amount": 36000,
+    "platform_fee_percent": 10,
+    "late_penalty_percent": 20,
+    "earnings": [
+      {
+        "id": 3,
+        "booking_id": 12,
+        "booking_code": "QWERTYUI",
+        "scheduled_at": "2026-10-14T07:00:00Z",
+        "dog_name": "Mochi",
+        "owner_name": "Ana",
+        "kind": "walk",
+        "gross_amount": 50000,
+        "fee_amount": 5000,
+        "penalty_amount": 9000,
+        "amount": 36000,
+        "created_at": "2026-10-14T08:05:00Z"
+      }
+    ]
+  }
+}
+```
+
+| Field | Notes |
+|---|---|
+| `kind` | `walk` (a completed walk, early or auto-ended included), `late_cancellation` (the owner cancelled inside the 50% window), `owner_no_show` (the owner never handed over the dog after the walker reported them missing) |
+| `gross_amount` | what the platform kept for the booking: the price, or the price minus the owner's refund |
+| `fee_amount` | the platform's fee, `platform_fee_percent` of gross, rounded down |
+| `penalty_amount` | a late walk's penalty, `late_penalty_percent` of (gross − fee), refunded to the owner; `0` otherwise |
+| `amount` | what the walker earned: `gross_amount − fee_amount − penalty_amount` |
+| `platform_fee_percent`, `late_penalty_percent` | the rates new earnings are charged; each entry keeps the amounts it was actually charged |
+
+A walker who cancels, or whose walk is cancelled as a walker no-show, earns
+nothing, so no entry is created.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 500 | `earnings_read_failed` | |
+
+---
+
+
+## 9. Reviews
 
 Post-walk reviews are mandatory (ST11, ST12). Once a booking is `completed`,
 the owner reviews the walker, and the walker reviews the owner **and the dog**
@@ -1274,7 +1478,7 @@ Paging (`limit`, `before`) and `summary` work the same as
 
 ---
 
-## 9. Payment webhook (server-to-server)
+## 10. Payment webhook (server-to-server)
 
 ### POST `/webhooks/payments/:provider`
 
@@ -1307,7 +1511,7 @@ by the provider's signature. Only `stripe` is registered today
 
 ---
 
-## 10. Static files
+## 11. Static files
 
 ### GET `/uploads/<path>`
 
@@ -1350,8 +1554,17 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `payment_window_expired` | 409 | Pay |
 | `payment_already_made` | 409 | Pay |
 | `booking_not_cancellable` | 409 | Cancel |
+| `cancellation_reason_required` | 409 | Cancel (walker) |
 | `booking_not_pending` | 409 | Accept, reject |
 | `acceptance_window_expired` | 409 | Accept, reject |
+| `booking_not_startable` | 409 | Start, owner-missing |
+| `too_early_to_start` | 409 | Start |
+| `start_window_closed` | 409 | Start |
+| `invalid_start_code` | 409 | Start |
+| `too_early_to_report` | 409 | Owner-missing |
+| `report_window_closed` | 409 | Owner-missing |
+| `booking_not_endable` | 409 | End |
+| `early_end_reason_required` | 409 | End |
 | `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review lists, walker search) (has `details`) |
 | `self_booking` | 422 | Booking create |
 | `invalid_schedule` | 422 | Booking create, walker search |
@@ -1360,4 +1573,8 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `avatar_too_large` | 422 | Avatar uploads |
 | `avatar_empty` | 422 | Avatar uploads |
 | `avatar_unsupported_type` | 422 | Avatar uploads |
+| `photo_required` | 422 | End walk |
+| `photo_too_large` | 422 | End walk |
+| `photo_empty` | 422 | End walk |
+| `photo_unsupported_type` | 422 | End walk |
 | `*_failed` | 500 | Server-side failure; the prefix names the step |
