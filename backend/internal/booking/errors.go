@@ -108,3 +108,7 @@ func resolve(err error, code, message string) error {
 	}
 	return apperr.Internal(code, message, err)
 }
+
+func errStartWindowClosed() *apperr.Error {
+	return apperr.Conflict("start_window_closed", "this walk's slot is over; it can no longer be started")
+}

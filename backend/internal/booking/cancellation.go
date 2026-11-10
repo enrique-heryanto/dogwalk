@@ -24,11 +24,13 @@ const (
 	lateCancelRefundPercent = 50
 )
 
-// Sides of a booking, as stored in bookings.cancelled_by (the same values as
-// reviews.reviewee_role).
+// Sides of a booking, as stored in bookings.cancelled_by and ended_by (the
+// same values as reviews.reviewee_role). sideSystem is neither: the worker
+// acting on a walk nobody finished (timeouts.go).
 const (
 	sidePetOwner = "pet-owner"
 	sideWalker   = "walker"
+	sideSystem   = "system"
 )
 
 // freeCancellationUntil is when the owner's full refund on a confirmed walk

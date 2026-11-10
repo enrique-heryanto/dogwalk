@@ -49,15 +49,20 @@ type Booking struct {
 	StartCode *string    `db:"start_code"`
 	StartedAt *time.Time `db:"started_at"`
 	EndedAt   *time.Time `db:"ended_at"`
+	// EndedBy is who completed the walk: sideWalker, or sideSystem when the
+	// walker never ended it (AutoEnd). EndRemindedAt is when the walker was
+	// reminded to end it (RemindUnended); nil until then.
+	EndedBy       *string    `db:"ended_by"`
+	EndRemindedAt *time.Time `db:"end_reminded_at"`
 	// Set when the walker ends the walk (ST07). EndPhotoPath is relative to
 	// UPLOAD_DIR; EarlyEndReason is only kept for a walk that ended early
-	// (see endedEarly).
+	// (see endedEarly). Both stay nil on a walk the system ended.
 	EndPhotoPath       *string    `db:"end_photo_path"`
 	EarlyEndReason     *string    `db:"early_end_reason"`
 	CancelledAt        *time.Time `db:"cancelled_at"`
 	CancellationReason *string    `db:"cancellation_reason"`
-	// Set on cancelling (ST05): which side cancelled (sidePetOwner or
-	// sideWalker) and how much the owner got back in whole rupiah - nil when
+	// Set on cancelling (ST05): which side cancelled (sidePetOwner,
+	// sideWalker, or sideSystem for a no-show) and how much the owner got back in whole rupiah - nil when
 	// nothing was paid. See cancellation.go.
 	CancelledBy  *string `db:"cancelled_by"`
 	RefundAmount *int64  `db:"refund_amount"`

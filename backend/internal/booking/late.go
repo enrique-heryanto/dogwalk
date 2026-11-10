@@ -17,9 +17,15 @@ import "time"
 //     was late.
 const lateAfter = 15 * time.Minute
 
-// lateFrom is when a confirmed walk that hasn't started becomes late.
+// lateFrom is when a confirmed walk that hasn't started becomes late:
+// lateAfter past scheduled_at, or when its slot ends (noShowAt) if that's
+// sooner - a walk shorter than lateAfter is late by then at the latest.
 func lateFrom(b Booking) time.Time {
-	return b.ScheduledAt.Add(lateAfter)
+	late := b.ScheduledAt.Add(lateAfter)
+	if end := noShowAt(b); end.Before(late) {
+		return end
+	}
+	return late
 }
 
 // isLate reports whether b is late as of now: already flagged, or confirmed

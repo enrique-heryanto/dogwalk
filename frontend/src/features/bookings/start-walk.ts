@@ -24,6 +24,12 @@ const startEarlyWindowMs = startEarlyMinutes * 60_000
 export const startOpensAt = (b: Pick<Booking, 'scheduled_at'>) =>
   Date.parse(b.scheduled_at) - startEarlyWindowMs
 
+// When the walker can no longer start it: the end of its slot. Mirrors the
+// backend's noShowAt - from then the walk is a no-show, cancelled with a full
+// refund to the owner. The server has the final say (start_window_closed).
+export const startClosesAt = (b: Pick<Booking, 'scheduled_at' | 'duration_minutes'>) =>
+  Date.parse(b.scheduled_at) + b.duration_minutes * 60_000
+
 // Explains when a not-yet-open walk can be started, and why then.
 export const startOpensMessage = (opensAt: number, now: number) =>
   `You can start from ${formatTimeOrSlot(new Date(opensAt).toISOString(), now)}, ${startEarlyMinutes} minutes before pickup.`
@@ -35,6 +41,8 @@ export function startWalkErrorMessage(error: unknown, opensAt: number) {
   switch (code) {
     case 'too_early_to_start':
       return startOpensMessage(opensAt, Date.now())
+    case 'start_window_closed':
+      return "This walk's time slot is over, so it can't be started any more. It will be cancelled and the owner refunded."
     default:
       return genericErrorMessage(error)
   }

@@ -62,12 +62,13 @@ type BookingResponse struct {
 	StartCode            *string    `json:"start_code"`
 	StartedAt            *time.Time `json:"started_at"`
 	EndedAt              *time.Time `json:"ended_at"`
+	EndedBy              *string    `json:"ended_by"` // "walker" | "system" (the walker never ended it)
 	EndPhotoURL          *string    `json:"end_photo_url"`
 	EarlyEndReason       *string    `json:"early_end_reason"`
 	EndedEarly           bool       `json:"ended_early"`
 	CancelledAt          *time.Time `json:"cancelled_at"`
 	CancellationReason   *string    `json:"cancellation_reason"`
-	CancelledBy          *string    `json:"cancelled_by"`  // "pet-owner" | "walker"
+	CancelledBy          *string    `json:"cancelled_by"`  // "pet-owner" | "walker" | "system" (no-show)
 	RefundAmount         *int64     `json:"refund_amount"` // whole rupiah back to the owner: on cancelling, or a late walk's penalty on completing (ST08)
 	// The cancellation policy as it applies to this booking, for its owner
 	// while they can still cancel a paid one (see cancellation.go); null
@@ -108,6 +109,7 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		RespondedAt:          b.RespondedAt,
 		StartedAt:            b.StartedAt,
 		EndedAt:              b.EndedAt,
+		EndedBy:              b.EndedBy,
 		EndPhotoURL:          uploadURL(b.EndPhotoPath),
 		EarlyEndReason:       b.EarlyEndReason,
 		EndedEarly:           endedEarly(b),

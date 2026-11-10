@@ -110,6 +110,9 @@ export type Booking = {
   start_code: string | null // owner's view only; always null for the walker
   started_at: string | null
   ended_at: string | null
+  // Who completed it: the walker, or 'system' when they never ended it and it
+  // was ended automatically (no photo). Null until completed.
+  ended_by: EndedBy | null
   // Set when the walker ends the walk (ST07). end_photo_url is relative to
   // the API host. ended_early: it ran under 80% of duration_minutes (derived
   // by the server); early_end_reason is the walker's why, required then.
@@ -118,8 +121,11 @@ export type Booking = {
   ended_early: boolean
   cancelled_at: string | null
   cancellation_reason: string | null
-  cancelled_by: BookingSide | null
-  refund_amount: number | null // whole rupiah back to the owner on cancelling; null if nothing was paid
+  // 'system': the walker never started it and it was cancelled when its slot ended.
+  cancelled_by: BookingSide | 'system' | null
+  // Whole rupiah back to the owner: on cancelling, or a late walk's penalty on
+  // completing. Null if nothing was refunded.
+  refund_amount: number | null
   // The cancellation policy as it applies now, for the owner of a confirmed
   // booking (null otherwise): a full refund before free_cancellation_until,
   // late_cancellation_refund after it. The numbers live only in the backend.
@@ -135,6 +141,8 @@ export type Booking = {
 // The caller's side of one booking: owner on some, walker on others. Decided
 // per booking from owner_id/walker_id, never from the user's role.
 export type BookingSide = 'pet-owner' | 'walker'
+
+export type EndedBy = 'walker' | 'system'
 
 export type PersonSummary = {
   id: number

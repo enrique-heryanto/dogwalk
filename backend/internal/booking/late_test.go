@@ -7,7 +7,7 @@ import (
 
 func TestOwnerRefundLate(t *testing.T) {
 	sched := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
-	confirmed := Booking{Status: StatusConfirmed, ScheduledAt: sched, TotalPrice: 50_000}
+	confirmed := Booking{Status: StatusConfirmed, ScheduledAt: sched, DurationMinutes: 60, TotalPrice: 50_000}
 
 	tests := []struct {
 		name string
@@ -35,5 +35,13 @@ func TestIsLateOnlyWhileConfirmed(t *testing.T) {
 	started := Booking{Status: StatusInProgress, ScheduledAt: sched}
 	if isLate(started, sched.Add(time.Hour)) {
 		t.Error("an on-time walk still in progress past lateFrom counted as late")
+	}
+}
+
+func TestShortWalkIsLateBySlotEnd(t *testing.T) {
+	sched := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
+	b := Booking{Status: StatusConfirmed, ScheduledAt: sched, DurationMinutes: 10, TotalPrice: 50_000}
+	if got := ownerRefund(b, sched.Add(10*time.Minute)); got != 50_000 {
+		t.Errorf("owner refund once a 10-minute slot ended = %d, want full", got)
 	}
 }

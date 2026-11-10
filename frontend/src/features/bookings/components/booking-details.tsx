@@ -48,7 +48,8 @@ export function BookingDetails({
   const showPayment = isOwner && booking.status === 'awaiting_payment'
   const showStartWalk = !isOwner && booking.status === 'confirmed'
   const showEndWalk = !isOwner && booking.status === 'in_progress'
-  const showLate = booking.status === 'confirmed' && booking.is_late
+  // The walker's side of this lives in StartWalk, next to the start form.
+  const showLate = isOwner && booking.status === 'confirmed' && booking.is_late
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,13 +85,9 @@ export function BookingDetails({
 
         {showLate && (
           <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
-            <p className="text-sm font-bold text-error">
-              {isOwner ? `${walker.name} is late` : "You're late for this walk"}
-            </p>
+            <p className="text-sm font-bold text-error">{walker.name} is late</p>
             <p className="text-helper text-text-muted">
-              {isOwner
-                ? 'You can cancel for a full refund, or keep waiting.'
-                : `Start it as soon as you can. ${owner.name} may cancel, and a late walk pays less.`}
+              You can cancel for a full refund, or keep waiting.
             </p>
           </div>
         )}
@@ -157,9 +154,12 @@ export function BookingDetails({
 }
 
 // How a finished walk went: the photo the walker took at the end, how long it
-// ran against the plan, and, if it ended early, the walker's reason.
+// ran against the plan, and, if it ended early, the walker's reason. A walk
+// the walker never ended was ended automatically: it has no photo, and its
+// length only says when the system stepped in, so neither is shown.
 function WalkSummary({ booking, isOwner }: { booking: BookingListItem; isOwner: boolean }) {
   const photo = assetUrl(booking.end_photo_url)
+  const autoEnded = booking.ended_by === 'system'
   // Completed walks always have ended_at, which walkedMinutes measures to.
   const minutes = booking.ended_at ? walkedMinutes(booking, Date.parse(booking.ended_at)) : 0
 
@@ -172,9 +172,20 @@ function WalkSummary({ booking, isOwner }: { booking: BookingListItem; isOwner: 
           className="aspect-[4/3] w-full rounded-2xl object-cover"
         />
       )}
-      <dl className="flex flex-col divide-y divide-line">
-        <Row label="Walked" value={`${minutes} of ${booking.duration_minutes} min`} />
-      </dl>
+      {autoEnded ? (
+        <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-muted p-4">
+          <p className="text-sm font-bold text-text-label">Ended automatically</p>
+          <p className="text-helper text-text-muted">
+            {isOwner
+              ? `${booking.walker.name} didn't end the walk, so it was ended for them.`
+              : "You didn't end the walk, so it was ended for you."}
+          </p>
+        </div>
+      ) : (
+        <dl className="flex flex-col divide-y divide-line">
+          <Row label="Walked" value={`${minutes} of ${booking.duration_minutes} min`} />
+        </dl>
+      )}
       {booking.ended_early && (
         <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-muted p-4">
           <p className="text-sm font-bold text-text-label">Ended early</p>
@@ -216,6 +227,7 @@ function refundLabel(b: BookingListItem, isOwner: boolean) {
 // cancelled before it was recorded who did.
 function cancelledByLabel(b: BookingListItem, side: BookingSide) {
   if (!b.cancelled_by) return 'Cancelled'
+  if (b.cancelled_by === 'system') return 'Cancelled automatically: the walk was never started'
   if (b.cancelled_by === side) return 'Cancelled by you'
   return `Cancelled by ${b.cancelled_by === 'walker' ? b.walker.name : b.owner.name}`
 }

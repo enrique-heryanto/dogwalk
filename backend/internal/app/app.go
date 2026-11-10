@@ -111,5 +111,8 @@ func Jobs(s Services) []worker.Job {
 		{Name: "expire_unpaid_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpireUnpaid},
 		{Name: "expire_pending_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpirePending},
 		{Name: "detect_late_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.MarkLate},
+		{Name: "cancel_no_show_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.CancelNoShows},
+		{Name: "remind_unended_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.RemindUnended},
+		{Name: "auto_end_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.AutoEnd},
 	}
 }

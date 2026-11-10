@@ -130,11 +130,13 @@ CREATE TABLE bookings (
     start_code             TEXT,                         -- set on accept; walker enters it to start (ST06)
     started_at             TIMESTAMPTZ,
     ended_at               TIMESTAMPTZ,
+    ended_by               TEXT,                         -- 'walker' | 'system' (never ended, completed by the worker); checked in app
+    end_reminded_at        TIMESTAMPTZ,                  -- walker reminded once to end a walk running over
     end_photo_path         TEXT,                         -- walker's photo at the end of the walk (ST07), relative to UPLOAD_DIR
     early_end_reason       TEXT,                         -- required (app-enforced) when the walk ran under 80% of duration_minutes; NULL otherwise
     cancelled_at           TIMESTAMPTZ,
     cancellation_reason    TEXT,                         -- optional for the owner, required for the walker (app-enforced)
-    cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' (checked in app)
+    cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' | 'system' (no-show) (checked in app)
     refund_amount          BIGINT,                       -- whole rupiah back to the owner on cancelling, or a late walk's penalty on completing; NULL if none
     is_late                BOOLEAN NOT NULL,             -- ST08: confirmed and not started by a grace period after scheduled_at (internal/booking/late.go)
 
@@ -161,9 +163,11 @@ CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)
     WHERE status = 'awaiting_payment';
 CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_at)
     WHERE status = 'pending';
--- Late-detection sweep (ST08).
-CREATE INDEX bookings_late_check_idx ON bookings (scheduled_at)
-    WHERE status = 'confirmed' AND NOT is_late;
+-- Late / no-show sweeps, and end reminder / auto-complete sweeps (ST08).
+CREATE INDEX bookings_confirmed_idx ON bookings (scheduled_at)
+    WHERE status = 'confirmed';
+CREATE INDEX bookings_in_progress_idx ON bookings (started_at)
+    WHERE status = 'in_progress';
 
 -- ReviewGate: completed bookings still owing a review.
 CREATE INDEX bookings_owner_review_due_idx ON bookings (owner_id)

@@ -27,7 +27,7 @@ const bookingColumns = `
 	id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
 	address, latitude, longitude, instructions, total_price,
 	requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
-	start_code, started_at, ended_at, end_photo_path, early_end_reason,
+	start_code, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
 	cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
 `
 
@@ -292,7 +292,8 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 		SET status = $2, paid_at = $3, acceptance_deadline_at = $4, responded_at = $5,
 		    start_code = $6, cancelled_at = $7, started_at = $8, ended_at = $9,
 		    end_photo_path = $10, early_end_reason = $11, cancellation_reason = $12,
-		    cancelled_by = $13, refund_amount = $14, is_late = $15, updated_at = now()
+		    cancelled_by = $13, refund_amount = $14, is_late = $15,
+		    ended_by = $16, end_reminded_at = $17, updated_at = now()
 		WHERE id = $1
 		RETURNING updated_at
 	`
@@ -303,6 +304,7 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 		b.StartCode, b.CancelledAt, b.StartedAt, b.EndedAt,
 		b.EndPhotoPath, b.EarlyEndReason, b.CancellationReason,
 		b.CancelledBy, b.RefundAmount, b.IsLate,
+		b.EndedBy, b.EndRemindedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -348,6 +350,47 @@ func (r *sqlxRepository) ListLate(ctx context.Context, cutoff time.Time, limit i
 		LIMIT $2
 	`
 	return r.selectIDs(ctx, query, cutoff, limit)
+}
+
+// ListNoShows returns up to limit confirmed walks whose slot
+// (scheduled_at + duration_minutes) ended at or before cutoff, oldest first.
+// The bare scheduled_at bound lets bookings_confirmed_idx narrow the scan.
+func (r *sqlxRepository) ListNoShows(ctx context.Context, cutoff time.Time, limit int) ([]int64, error) {
+	const query = `
+		SELECT id FROM bookings
+		WHERE status = 'confirmed' AND scheduled_at <= $1
+		  AND scheduled_at + make_interval(mins => duration_minutes) <= $1
+		ORDER BY scheduled_at
+		LIMIT $2
+	`
+	return r.selectIDs(ctx, query, cutoff, limit)
+}
+
+// ListUnreminded returns up to limit walks in progress, not yet reminded,
+// that started at least their duration plus grace before cutoff, oldest
+// first.
+func (r *sqlxRepository) ListUnreminded(ctx context.Context, cutoff time.Time, grace time.Duration, limit int) ([]int64, error) {
+	const query = `
+		SELECT id FROM bookings
+		WHERE status = 'in_progress' AND end_reminded_at IS NULL
+		  AND started_at + make_interval(mins => duration_minutes, secs => $2) <= $1
+		ORDER BY started_at
+		LIMIT $3
+	`
+	return r.selectIDs(ctx, query, cutoff, grace.Seconds(), limit)
+}
+
+// ListOverdueEnds returns up to limit walks in progress that started at
+// least factor times their duration before cutoff, oldest first.
+func (r *sqlxRepository) ListOverdueEnds(ctx context.Context, cutoff time.Time, factor, limit int) ([]int64, error) {
+	const query = `
+		SELECT id FROM bookings
+		WHERE status = 'in_progress'
+		  AND started_at + make_interval(mins => duration_minutes * $2) <= $1
+		ORDER BY started_at
+		LIMIT $3
+	`
+	return r.selectIDs(ctx, query, cutoff, factor, limit)
 }
 
 func (r *sqlxRepository) selectIDs(ctx context.Context, query string, args ...any) ([]int64, error) {

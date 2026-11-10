@@ -19,8 +19,12 @@
 // reason required, owner refunded in full). A confirmed walk not started by
 // 15 minutes past scheduled_at is late (ST08, late.go): is_late is set, the
 // owner may cancel for a full refund, and a late walk that still happens
-// costs the walker a share of their earning, refunded to the owner. State
-// transitions are enforced in service.go, nowhere else.
+// costs the walker a share of their earning, refunded to the owner. Walks
+// nobody finishes are closed by the system (timeouts.go): one still not
+// started when its slot ends is cancelled (cancelled_by "system", full
+// refund); one never ended is reminded once, then completed (ended_by
+// "system", no photo, normal pay) at twice its duration after starting.
+// State transitions are enforced in service.go, nowhere else.
 //
 // Consumer-declared interfaces, wired by internal/app:
 //
@@ -38,8 +42,9 @@
 // for payments already made but not yet confirmed. A payment confirmed after
 // that, or after the owner cancelled, is refunded automatically.
 //
-// Worker entry points: ExpireUnpaid, ExpirePending, MarkLate (built, one
-// transaction per booking); PurgeDeadBookings (not yet).
+// Worker entry points: ExpireUnpaid, ExpirePending, MarkLate, CancelNoShows,
+// RemindUnended, AutoEnd (built, one transaction per booking);
+// PurgeDeadBookings (not yet).
 //
 // Double-booking: the hold on a walker's slot is the booking's status
 // (awaiting_payment / pending inside their deadline, or confirmed /
@@ -56,7 +61,8 @@
 // checkout after the booking commits and returns its URL (null if that
 // failed); /pay returns the same URL again while it's open, for resuming or
 // retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
-// /start takes {"start_code"} and opens 15 minutes before scheduled_at.
+// /start takes {"start_code"}, opens 15 minutes before scheduled_at and
+// closes when the slot ends (start_window_closed).
 // /end is multipart: a required "photo" (stored under UPLOAD_DIR/walk-photos)
 // and an early_end_reason. The walker can end any time after starting; a walk
 // under 80% of duration_minutes comes back ended_early (derived, not stored),
@@ -65,5 +71,6 @@
 // Not built yet: GET /api/v1/history.
 //
 // Files: model.go, repository.go, service.go, cancellation.go (the ST05
-// policy), late.go (the ST08 policy), handler.go, dto.go, errors.go.
+// policy), late.go and timeouts.go (the ST08 policy), handler.go, dto.go,
+// errors.go.
 package booking

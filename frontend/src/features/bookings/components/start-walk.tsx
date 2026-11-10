@@ -12,6 +12,7 @@ import type { BookingListItem } from '@/types/api'
 import { useStartBooking } from '../api'
 import {
   type StartWalkValues,
+  startClosesAt,
   startOpensAt,
   startOpensMessage,
   startWalkErrorMessage,
@@ -19,24 +20,47 @@ import {
 } from '../start-walk'
 
 // A confirmed walk, for its walker: Start walk, then the code the owner hands
-// over at pickup (ST06). Disabled until shortly before the walk (by the
-// device clock; the server decides). Once started, the booking's status
-// moves on and the page stops showing this.
+// over at pickup (ST06). Only open from shortly before the walk until its slot
+// ends (by the device clock; the server decides): before, the button is
+// disabled; after, the walk is a no-show and there's nothing to start. A late
+// walk (is_late) says so. Once started, the booking's status moves on and the
+// page stops showing this.
 export function StartWalk({ booking }: { booking: BookingListItem }) {
   const [open, setOpen] = useState(false)
   const now = useNow(30_000)
   const opensAt = startOpensAt(booking)
   const tooEarly = now < opensAt
 
+  if (now >= startClosesAt(booking)) {
+    return (
+      <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
+        <p className="text-sm font-bold text-error">Too late to start</p>
+        <p className="text-helper text-text-muted">
+          This walk's time slot is over, so it can't be started any more. It will be cancelled
+          and {booking.owner.name} refunded in full.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-apricot-soft p-4">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="text-sm font-bold text-text-label">Ready for pickup?</p>
+        {booking.is_late ? (
+          <p className="text-sm font-bold text-error">You're late for this walk</p>
+        ) : (
+          <p className="text-sm font-bold text-text-label">Ready for pickup?</p>
+        )}
         <p className="text-helper text-text-muted">
           {tooEarly
             ? startOpensMessage(opensAt, now)
             : `Enter the start code ${booking.owner.name} gives you when you pick up ${booking.dog.name}.`}
         </p>
+        {booking.is_late && (
+          <p className="text-helper text-text-muted">
+            Start as soon as you can: {booking.owner.name} may cancel, and a late walk pays less.
+          </p>
+        )}
       </div>
 
       {open && !tooEarly ? (

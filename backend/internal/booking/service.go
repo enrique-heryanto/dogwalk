@@ -94,6 +94,9 @@ type Repository interface {
 	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLate(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
+	ListNoShows(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
+	ListUnreminded(ctx context.Context, cutoff time.Time, grace time.Duration, limit int) ([]int64, error)
+	ListOverdueEnds(ctx context.Context, cutoff time.Time, factor, limit int) ([]int64, error)
 }
 
 // TxRunner runs fn in one transaction; repositories called with the ctx it
@@ -470,8 +473,10 @@ type StartParams struct {
 
 // Start is the walker picking the dog up: they enter the start code the
 // owner hands over (ST06), proving they have the dog, and the walk moves to
-// in_progress. It opens startEarlyWindow before scheduled_at. A walk started
-// late is flagged is_late here if MarkLate hasn't yet (late.go).
+// in_progress. It opens startEarlyWindow before scheduled_at and closes when
+// the slot ends (noShowAt, timeouts.go) - from then the walk is a no-show,
+// whether or not CancelNoShows has got to it yet. A walk started late is
+// flagged is_late here if MarkLate hasn't yet (late.go).
 //
 // A wrong code changes nothing and isn't counted. There's no attempt limit
 // yet; only the booking's own walker can try at all.
@@ -489,6 +494,9 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 		now := s.clock.Now()
 		if now.Before(b.ScheduledAt.Add(-startEarlyWindow)) {
 			return errTooEarlyToStart()
+		}
+		if !now.Before(noShowAt(b)) {
+			return errStartWindowClosed()
 		}
 
 		// Constant time, so response timing doesn't leak how much of the
@@ -555,7 +563,6 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 		}
 
 		now := s.clock.Now()
-		b.Status = StatusCompleted
 		b.EndedAt = &now
 		b.EarlyEndReason = nil
 		if endedEarly(b) {
@@ -575,21 +582,7 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 		saved = true
 		b.EndPhotoPath = &relPath
 
-		// A walk ended early still pays in full: the photo and reason are
-		// the owner's say. A late one doesn't: its penalty goes back to the
-		// owner, who waited.
-		penalty, err := s.earnings.RecordWalk(ctx, b.WalkerID, b.ID, b.TotalPrice, b.IsLate)
-		if err != nil {
-			return err
-		}
-		if penalty > 0 {
-			if err := s.payments.Refund(ctx, b.ID, penalty, now); err != nil {
-				return err
-			}
-			b.RefundAmount = &penalty
-		}
-
-		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+		if err := s.complete(ctx, &b, now, sideWalker); err != nil {
 			return err
 		}
 
@@ -609,12 +602,42 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 	if endedEarly(ended) {
 		msg = fmt.Sprintf("Walk %s ended early (%d of %d min)", ended.Code, walkedMinutes(ended), ended.DurationMinutes)
 	}
-	if ended.RefundAmount != nil {
-		msg += fmt.Sprintf(". The walker was late, so %s has been refunded to you", rupiah.Format(*ended.RefundAmount))
-	}
-	s.notifier.Notify(ctx, ended.OwnerID, "walk_completed", msg, ended.ID)
+	s.notifier.Notify(ctx, ended.OwnerID, "walk_completed", msg+lateRefundNote(ended), ended.ID)
 
 	return ended, nil
+}
+
+// complete moves a walk in progress to completed, ended by endedBy at now,
+// and pays the walker, all in the caller's transaction. b.EndedAt and the
+// end photo/reason are the caller's; complete sets the rest. A walk ended
+// early still pays in full: the photo and reason are the owner's say. A late
+// one doesn't: its penalty goes back to the owner, who waited.
+func (s *Service) complete(ctx context.Context, b *Booking, now time.Time, endedBy string) error {
+	b.Status = StatusCompleted
+	b.EndedBy = &endedBy
+
+	penalty, err := s.earnings.RecordWalk(ctx, b.WalkerID, b.ID, b.TotalPrice, b.IsLate)
+	if err != nil {
+		return err
+	}
+	if penalty > 0 {
+		if err := s.payments.Refund(ctx, b.ID, penalty, now); err != nil {
+			return err
+		}
+		b.RefundAmount = &penalty
+	}
+
+	b.UpdatedAt, err = s.repo.UpdateState(ctx, *b)
+	return err
+}
+
+// lateRefundNote is the owner's notification suffix for a completed walk
+// whose late penalty was refunded to them; "" otherwise.
+func lateRefundNote(b Booking) string {
+	if b.RefundAmount == nil {
+		return ""
+	}
+	return fmt.Sprintf(". The walker was late, so %s has been refunded to you", rupiah.Format(*b.RefundAmount))
 }
 
 // walkedMinutes is how long a finished walk ran, in whole minutes (rounded
@@ -962,6 +985,168 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 	}
 
 	return marked, errors.Join(errs...)
+}
+
+// CancelNoShows cancels up to expireBatchSize confirmed walks still not
+// started when their slot ended (worker job, ST08, timeouts.go): the owner
+// is refunded in full and the walker earns nothing. Like ExpirePending,
+// each booking gets its own transaction.
+func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListNoShows(ctx, s.clock.Now(), expireBatchSize)
+	if err != nil {
+		return 0, apperr.Internal("booking_no_show_failed", "could not list no-show walks", err)
+	}
+
+	var (
+		cancelled int
+		errs      []error
+	)
+	for _, id := range ids {
+		var b Booking
+		done := false
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			var err error
+			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+				return err
+			}
+			// Started or cancelled since it was listed.
+			now := s.clock.Now()
+			if b.Status != StatusConfirmed || now.Before(noShowAt(b)) {
+				return nil
+			}
+
+			if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
+				return err
+			}
+
+			reason := "The walker didn't start the walk"
+			refund := b.TotalPrice
+			b.Status = StatusCancelled
+			b.IsLate = true
+			b.CancelledAt = &now
+			b.CancelledBy = new(sideSystem)
+			b.CancellationReason = &reason
+			b.RefundAmount = &refund
+			if _, err := s.repo.UpdateState(ctx, b); err != nil {
+				return err
+			}
+			done = true
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+			continue
+		}
+		if done {
+			cancelled++
+			s.notifier.Notify(ctx, b.OwnerID, "walk_no_show",
+				fmt.Sprintf("Your walker never started %s, so it was cancelled. You've been refunded in full", b.Code), b.ID)
+			s.notifier.Notify(ctx, b.WalkerID, "walk_no_show",
+				fmt.Sprintf("You never started %s, so it was cancelled and the owner refunded", b.Code), b.ID)
+		}
+	}
+
+	return cancelled, errors.Join(errs...)
+}
+
+// RemindUnended reminds the walker, once, of up to expireBatchSize walks
+// still in progress endReminderAfter past their planned end (worker job,
+// timeouts.go). Each booking gets its own transaction.
+func (s *Service) RemindUnended(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListUnreminded(ctx, s.clock.Now(), endReminderAfter, expireBatchSize)
+	if err != nil {
+		return 0, apperr.Internal("booking_remind_failed", "could not list unfinished walks", err)
+	}
+
+	var (
+		reminded int
+		errs     []error
+	)
+	for _, id := range ids {
+		var b Booking
+		done := false
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			var err error
+			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+				return err
+			}
+			// Ended or reminded since it was listed.
+			now := s.clock.Now()
+			if b.Status != StatusInProgress || b.EndRemindedAt != nil || now.Before(endReminderAt(b)) {
+				return nil
+			}
+
+			b.EndRemindedAt = &now
+			if _, err := s.repo.UpdateState(ctx, b); err != nil {
+				return err
+			}
+			done = true
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+			continue
+		}
+		if done {
+			reminded++
+			s.notifier.Notify(ctx, b.WalkerID, "walk_end_reminder",
+				fmt.Sprintf("Did you forget to end %s? End it with a photo, or it ends automatically", b.Code), b.ID)
+		}
+	}
+
+	return reminded, errors.Join(errs...)
+}
+
+// AutoEnd completes up to expireBatchSize walks the walker never ended,
+// autoEndFactor times their duration after starting (worker job,
+// timeouts.go). There's no photo or early-end reason; the walker is paid as
+// if they'd ended it, late penalty included. Each booking gets its own
+// transaction.
+func (s *Service) AutoEnd(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListOverdueEnds(ctx, s.clock.Now(), autoEndFactor, expireBatchSize)
+	if err != nil {
+		return 0, apperr.Internal("booking_auto_end_failed", "could not list unfinished walks", err)
+	}
+
+	var (
+		ended int
+		errs  []error
+	)
+	for _, id := range ids {
+		var b Booking
+		done := false
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			var err error
+			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+				return err
+			}
+			// Ended since it was listed.
+			now := s.clock.Now()
+			if b.Status != StatusInProgress || now.Before(autoEndAt(b)) {
+				return nil
+			}
+
+			b.EndedAt = &now
+			if err := s.complete(ctx, &b, now, sideSystem); err != nil {
+				return err
+			}
+			done = true
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+			continue
+		}
+		if done {
+			ended++
+			s.notifier.Notify(ctx, b.OwnerID, "walk_completed",
+				fmt.Sprintf("Walk %s was ended automatically: the walker didn't end it", b.Code)+lateRefundNote(b), b.ID)
+			s.notifier.Notify(ctx, b.WalkerID, "walk_completed",
+				fmt.Sprintf("Walk %s was ended automatically because you didn't end it", b.Code), b.ID)
+		}
+	}
+
+	return ended, errors.Join(errs...)
 }
 
 func (s *Service) checkReviewGate(ctx context.Context, userID int64) error {
