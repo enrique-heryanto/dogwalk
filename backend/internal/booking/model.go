@@ -46,9 +46,12 @@ type Booking struct {
 	AcceptanceDeadlineAt *time.Time `db:"acceptance_deadline_at"`
 	RespondedAt          *time.Time `db:"responded_at"`
 
-	StartCode *string    `db:"start_code"`
-	StartedAt *time.Time `db:"started_at"`
-	EndedAt   *time.Time `db:"ended_at"`
+	StartCode *string `db:"start_code"`
+	// OwnerMissingAt is when the walker, at pickup, reported the owner
+	// missing (ReportOwnerMissing); nil if they didn't.
+	OwnerMissingAt *time.Time `db:"owner_missing_at"`
+	StartedAt      *time.Time `db:"started_at"`
+	EndedAt        *time.Time `db:"ended_at"`
 	// EndedBy is who completed the walk: sideWalker, or sideSystem when the
 	// walker never ended it (AutoEnd). EndRemindedAt is when the walker was
 	// reminded to end it (RemindUnended); nil until then.

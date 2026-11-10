@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ type Repository interface {
 	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLate(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
-	ListNoShows(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
+	ListNoShows(ctx context.Context, cutoff time.Time, ownerWait time.Duration, limit int) ([]int64, error)
 	ListUnreminded(ctx context.Context, cutoff time.Time, grace time.Duration, limit int) ([]int64, error)
 	ListOverdueEnds(ctx context.Context, cutoff time.Time, factor, limit int) ([]int64, error)
 }
@@ -474,7 +475,8 @@ type StartParams struct {
 // Start is the walker picking the dog up: they enter the start code the
 // owner hands over (ST06), proving they have the dog, and the walk moves to
 // in_progress. It opens startEarlyWindow before scheduled_at and closes when
-// the slot ends (noShowAt, timeouts.go) - from then the walk is a no-show,
+// the slot ends, or at the owner's deadline if the walker reported them
+// missing (startClosesAt, timeouts.go) - from then the walk is a no-show,
 // whether or not CancelNoShows has got to it yet. A walk started late is
 // flagged is_late here if MarkLate hasn't yet (late.go).
 //
@@ -495,7 +497,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 		if now.Before(b.ScheduledAt.Add(-startEarlyWindow)) {
 			return errTooEarlyToStart()
 		}
-		if !now.Before(noShowAt(b)) {
+		if !now.Before(startClosesAt(b)) {
 			return errStartWindowClosed()
 		}
 
@@ -523,6 +525,59 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 		fmt.Sprintf("Walk %s has started", started.Code), started.ID)
 
 	return started, nil
+}
+
+// ReportOwnerMissing is the walker at pickup tapping "I'm here, owner
+// isn't" (ST08, timeouts.go): from scheduled_at until the walk would be late.
+// The walk can't be late from then on, and the owner is told to hand over the
+// start code by ownerDeadline, or the walk is cancelled with the
+// late-cancellation split (CancelNoShows). Reporting twice changes nothing.
+func (s *Service) ReportOwnerMissing(ctx context.Context, walkerID, bookingID int64) (Booking, error) {
+	var (
+		reported Booking
+		changed  bool
+	)
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		b, err := s.lockBooking(ctx, PartyWalker, walkerID, bookingID)
+		if err != nil {
+			return err
+		}
+		if b.Status != StatusConfirmed {
+			return errBookingNotStartable()
+		}
+		reported = b
+		if b.OwnerMissingAt != nil {
+			return nil
+		}
+
+		now := s.clock.Now()
+		if now.Before(b.ScheduledAt) {
+			return errTooEarlyToReport()
+		}
+		// By now the walker is the late one.
+		if isLate(b, now) {
+			return errReportWindowClosed()
+		}
+
+		b.OwnerMissingAt = &now
+		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+			return err
+		}
+		reported, changed = b, true
+		return nil
+	})
+	if err != nil {
+		return Booking{}, resolve(err, "owner_missing_report_failed", "could not report the owner missing")
+	}
+
+	if changed {
+		minutes := int(math.Ceil(ownerDeadline(reported).Sub(*reported.OwnerMissingAt).Minutes()))
+		s.notifier.Notify(ctx, reported.OwnerID, "owner_missing",
+			fmt.Sprintf("Your walker is at pickup for %s. Hand over the start code within %d minutes, or the walk is cancelled and you'll get %s back",
+				reported.Code, minutes, rupiah.Format(lateCancellationRefund(reported))), reported.ID)
+	}
+
+	return reported, nil
 }
 
 type EndParams struct {
@@ -959,8 +1014,9 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
 				return err
 			}
-			// Started, cancelled or flagged since it was listed.
-			if b.Status != StatusConfirmed || b.IsLate {
+			// Started, cancelled, flagged or the owner reported missing
+			// since it was listed.
+			if b.Status != StatusConfirmed || b.IsLate || b.OwnerMissingAt != nil {
 				return nil
 			}
 
@@ -987,12 +1043,17 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 	return marked, errors.Join(errs...)
 }
 
-// CancelNoShows cancels up to expireBatchSize confirmed walks still not
-// started when their slot ended (worker job, ST08, timeouts.go): the owner
-// is refunded in full and the walker earns nothing. Like ExpirePending,
-// each booking gets its own transaction.
+// CancelNoShows cancels up to expireBatchSize confirmed walks that can no
+// longer start (worker job, ST08, timeouts.go). Like ExpirePending, each
+// booking gets its own transaction.
+//
+//   - Owner no-show (the walker reported them missing and the deadline
+//     passed): the late-cancellation split - the owner gets that share back,
+//     the walker earns the rest.
+//   - Walker no-show (the slot ended): the owner is refunded in full and the
+//     walker earns nothing.
 func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
-	ids, err := s.repo.ListNoShows(ctx, s.clock.Now(), expireBatchSize)
+	ids, err := s.repo.ListNoShows(ctx, s.clock.Now(), ownerWait, expireBatchSize)
 	if err != nil {
 		return 0, apperr.Internal("booking_no_show_failed", "could not list no-show walks", err)
 	}
@@ -1011,24 +1072,36 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 			}
 			// Started or cancelled since it was listed.
 			now := s.clock.Now()
-			if b.Status != StatusConfirmed || now.Before(noShowAt(b)) {
+			if b.Status != StatusConfirmed || now.Before(startClosesAt(b)) {
 				return nil
 			}
 
-			if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
+			ownerNoShow := b.OwnerMissingAt != nil
+			reason := "The walker didn't start the walk"
+			refund := b.TotalPrice
+			if ownerNoShow {
+				reason = "The owner didn't hand over the dog"
+				refund = lateCancellationRefund(b)
+			}
+			if err := s.payments.Refund(ctx, b.ID, refund, now); err != nil {
 				return err
 			}
 
-			reason := "The walker didn't start the walk"
-			refund := b.TotalPrice
 			b.Status = StatusCancelled
-			b.IsLate = true
+			b.IsLate = !ownerNoShow
 			b.CancelledAt = &now
 			b.CancelledBy = new(sideSystem)
 			b.CancellationReason = &reason
 			b.RefundAmount = &refund
 			if _, err := s.repo.UpdateState(ctx, b); err != nil {
 				return err
+			}
+			// The walker waited at pickup: they earn what the owner didn't
+			// get back (less the platform fee).
+			if ownerNoShow {
+				if err := s.earnings.RecordLateCancellation(ctx, b.WalkerID, b.ID, b.TotalPrice-refund); err != nil {
+					return err
+				}
 			}
 			done = true
 			return nil
@@ -1039,6 +1112,14 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 		}
 		if done {
 			cancelled++
+			if b.OwnerMissingAt != nil {
+				s.notifier.Notify(ctx, b.OwnerID, "owner_no_show",
+					fmt.Sprintf("You didn't hand over the dog for %s, so it was cancelled. %s has been refunded to you",
+						b.Code, rupiah.Format(*b.RefundAmount)), b.ID)
+				s.notifier.Notify(ctx, b.WalkerID, "owner_no_show",
+					fmt.Sprintf("The owner never showed up for %s, so it was cancelled. You've earned your share", b.Code), b.ID)
+				continue
+			}
 			s.notifier.Notify(ctx, b.OwnerID, "walk_no_show",
 				fmt.Sprintf("Your walker never started %s, so it was cancelled. You've been refunded in full", b.Code), b.ID)
 			s.notifier.Notify(ctx, b.WalkerID, "walk_no_show",

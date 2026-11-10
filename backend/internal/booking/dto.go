@@ -60,16 +60,24 @@ type BookingResponse struct {
 	AcceptanceDeadlineAt *time.Time `json:"acceptance_deadline_at"`
 	RespondedAt          *time.Time `json:"responded_at"`
 	StartCode            *string    `json:"start_code"`
-	StartedAt            *time.Time `json:"started_at"`
-	EndedAt              *time.Time `json:"ended_at"`
-	EndedBy              *string    `json:"ended_by"` // "walker" | "system" (the walker never ended it)
-	EndPhotoURL          *string    `json:"end_photo_url"`
-	EarlyEndReason       *string    `json:"early_end_reason"`
-	EndedEarly           bool       `json:"ended_early"`
-	CancelledAt          *time.Time `json:"cancelled_at"`
-	CancellationReason   *string    `json:"cancellation_reason"`
-	CancelledBy          *string    `json:"cancelled_by"`  // "pet-owner" | "walker" | "system" (no-show)
-	RefundAmount         *int64     `json:"refund_amount"` // whole rupiah back to the owner: on cancelling, or a late walk's penalty on completing (ST08)
+	// The walker's "I'm here, owner isn't" (timeouts.go). owner_missing_at is
+	// when they reported it; owner_deadline_at is when the owner must have
+	// handed over the start code by, while the walk is still confirmed (else
+	// null). late_at is when an unreported confirmed walk becomes late, which
+	// also closes reporting; null otherwise.
+	OwnerMissingAt     *time.Time `json:"owner_missing_at"`
+	OwnerDeadlineAt    *time.Time `json:"owner_deadline_at"`
+	LateAt             *time.Time `json:"late_at"`
+	StartedAt          *time.Time `json:"started_at"`
+	EndedAt            *time.Time `json:"ended_at"`
+	EndedBy            *string    `json:"ended_by"` // "walker" | "system" (the walker never ended it)
+	EndPhotoURL        *string    `json:"end_photo_url"`
+	EarlyEndReason     *string    `json:"early_end_reason"`
+	EndedEarly         bool       `json:"ended_early"`
+	CancelledAt        *time.Time `json:"cancelled_at"`
+	CancellationReason *string    `json:"cancellation_reason"`
+	CancelledBy        *string    `json:"cancelled_by"`  // "pet-owner" | "walker" | "system" (no-show)
+	RefundAmount       *int64     `json:"refund_amount"` // whole rupiah back to the owner: on cancelling, or a late walk's penalty on completing (ST08)
 	// The cancellation policy as it applies to this booking, for its owner
 	// while they can still cancel a paid one (see cancellation.go); null
 	// otherwise. Before free_cancellation_until the refund is total_price,
@@ -107,6 +115,7 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		PaidAt:               b.PaidAt,
 		AcceptanceDeadlineAt: b.AcceptanceDeadlineAt,
 		RespondedAt:          b.RespondedAt,
+		OwnerMissingAt:       b.OwnerMissingAt,
 		StartedAt:            b.StartedAt,
 		EndedAt:              b.EndedAt,
 		EndedBy:              b.EndedBy,
@@ -122,6 +131,17 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 		WalkerReviewedAt:     b.WalkerReviewedAt,
 		CreatedAt:            b.CreatedAt,
 		UpdatedAt:            b.UpdatedAt,
+	}
+
+	if b.Status == StatusConfirmed {
+		switch {
+		case b.OwnerMissingAt != nil:
+			deadline := ownerDeadline(b)
+			res.OwnerDeadlineAt = &deadline
+		case !b.IsLate:
+			late := lateFrom(b)
+			res.LateAt = &late
+		}
 	}
 
 	if p == PartyOwner {

@@ -15,6 +15,8 @@ import "time"
 //     in internal/earning), refunded to the owner (End).
 //   - is_late stays set once the walk starts: it's the record that the walk
 //     was late.
+//   - A walker who reports the owner missing before lateFrom is never late
+//     (timeouts.go): the delay is the owner's.
 const lateAfter = 15 * time.Minute
 
 // lateFrom is when a confirmed walk that hasn't started becomes late:
@@ -29,7 +31,11 @@ func lateFrom(b Booking) time.Time {
 }
 
 // isLate reports whether b is late as of now: already flagged, or confirmed
-// (not started) and past lateFrom.
+// (not started) and past lateFrom. A walk whose walker reported the owner
+// missing in time (timeouts.go) is never late: the wait is the owner's.
 func isLate(b Booking, now time.Time) bool {
-	return b.IsLate || (b.Status == StatusConfirmed && !now.Before(lateFrom(b)))
+	if b.IsLate {
+		return true
+	}
+	return b.Status == StatusConfirmed && b.OwnerMissingAt == nil && !now.Before(lateFrom(b))
 }

@@ -129,6 +129,7 @@ CREATE TABLE bookings (
     -- walk phase
     start_code             TEXT,                         -- set on accept; walker enters it to start (ST06)
     started_at             TIMESTAMPTZ,
+    owner_missing_at       TIMESTAMPTZ,                  -- walker at pickup reported the owner missing ("I'm here, owner isn't")
     ended_at               TIMESTAMPTZ,
     ended_by               TEXT,                         -- 'walker' | 'system' (never ended, completed by the worker); checked in app
     end_reminded_at        TIMESTAMPTZ,                  -- walker reminded once to end a walk running over
@@ -136,7 +137,7 @@ CREATE TABLE bookings (
     early_end_reason       TEXT,                         -- required (app-enforced) when the walk ran under 80% of duration_minutes; NULL otherwise
     cancelled_at           TIMESTAMPTZ,
     cancellation_reason    TEXT,                         -- optional for the owner, required for the walker (app-enforced)
-    cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' | 'system' (no-show) (checked in app)
+    cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' | 'system' (walker or owner no-show) (checked in app)
     refund_amount          BIGINT,                       -- whole rupiah back to the owner on cancelling, or a late walk's penalty on completing; NULL if none
     is_late                BOOLEAN NOT NULL,             -- ST08: confirmed and not started by a grace period after scheduled_at (internal/booking/late.go)
 

@@ -25,6 +25,7 @@ type BookingService interface {
 	Accept(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Reject(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	Start(ctx context.Context, params StartParams) (Booking, error)
+	ReportOwnerMissing(ctx context.Context, walkerID, bookingID int64) (Booking, error)
 	End(ctx context.Context, params EndParams) (Booking, error)
 	Cancel(ctx context.Context, params CancelParams) (Booking, error)
 	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
@@ -42,8 +43,8 @@ func NewHandler(service BookingService) *Handler {
 // RegisterRoutes expects an authenticated group. There are no roles: any
 // account can book (as owner) and, with a walker profile, be booked (as
 // walker). Who may act on a booking is decided by which side of it they're
-// on - pay by its owner, accept/reject/start/end by its walker, cancel by
-// either - and anyone else gets booking_not_found.
+// on - pay by its owner, accept/reject/start/end and owner-missing by its
+// walker, cancel by either - and anyone else gets booking_not_found.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
@@ -53,6 +54,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/accept", h.Accept)
 	rg.POST("/bookings/:id/reject", h.Reject)
 	rg.POST("/bookings/:id/start", h.Start)
+	rg.POST("/bookings/:id/owner-missing", h.ReportOwnerMissing)
 	rg.POST("/bookings/:id/end", middleware.MaxBodySize(maxPhotoBytes), h.End)
 }
 
@@ -197,6 +199,22 @@ func (h *Handler) Start(c *gin.Context) {
 		BookingID: bookingID,
 		StartCode: req.StartCode,
 	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newBookingResponse(b, PartyWalker))
+}
+
+// ReportOwnerMissing is the walker's "I'm here, owner isn't". No body.
+func (h *Handler) ReportOwnerMissing(c *gin.Context) {
+	walkerID, bookingID, ok := callerAndBookingID(c)
+	if !ok {
+		return
+	}
+
+	b, err := h.service.ReportOwnerMissing(c.Request.Context(), walkerID, bookingID)
 	if err != nil {
 		httpx.Error(c, err)
 		return

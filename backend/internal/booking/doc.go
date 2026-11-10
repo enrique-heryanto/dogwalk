@@ -23,7 +23,12 @@
 // nobody finishes are closed by the system (timeouts.go): one still not
 // started when its slot ends is cancelled (cancelled_by "system", full
 // refund); one never ended is reminded once, then completed (ended_by
-// "system", no photo, normal pay) at twice its duration after starting.
+// "system", no photo, normal pay) at twice its duration after starting. A
+// walker at pickup whose owner hasn't shown can tap "I'm here, owner isn't"
+// (owner-missing) from scheduled_at until they'd be late: the walk can't be
+// late from then, and if the owner doesn't hand over the code within 15
+// minutes (capped at the slot end) it's cancelled by the system with the
+// late-cancellation split - 50% back to the owner, the rest the walker's.
 // State transitions are enforced in service.go, nowhere else.
 //
 // Consumer-declared interfaces, wired by internal/app:
@@ -56,13 +61,16 @@
 // GET /api/v1/bookings/:id (owners see what they booked, walkers what was
 // sent to them once paid; start_code is only ever shown to the owner),
 // POST /api/v1/bookings/:id/pay (owner),
-// POST /api/v1/bookings/:id/{accept,reject,start,end} (walker),
+// POST /api/v1/bookings/:id/{accept,reject,start,owner-missing,end} (walker),
 // POST /api/v1/bookings/:id/cancel (either side, optional {"reason"}). Create opens the
 // checkout after the booking commits and returns its URL (null if that
 // failed); /pay returns the same URL again while it's open, for resuming or
 // retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
 // /start takes {"start_code"}, opens 15 minutes before scheduled_at and
-// closes when the slot ends (start_window_closed).
+// closes when the slot ends, or at the owner's deadline once reported
+// missing (start_window_closed). /owner-missing takes no body; reporting
+// twice is a no-op (too_early_to_report before scheduled_at,
+// report_window_closed once the walk is late).
 // /end is multipart: a required "photo" (stored under UPLOAD_DIR/walk-photos)
 // and an early_end_reason. The walker can end any time after starting; a walk
 // under 80% of duration_minutes comes back ended_early (derived, not stored),

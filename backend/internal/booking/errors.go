@@ -112,3 +112,11 @@ func resolve(err error, code, message string) error {
 func errStartWindowClosed() *apperr.Error {
 	return apperr.Conflict("start_window_closed", "this walk's slot is over; it can no longer be started")
 }
+
+func errTooEarlyToReport() *apperr.Error {
+	return apperr.Conflict("too_early_to_report", "you can report the owner missing from the walk's scheduled time")
+}
+
+func errReportWindowClosed() *apperr.Error {
+	return apperr.Conflict("report_window_closed", "it's too late to report the owner missing for this walk")
+}
