@@ -20,7 +20,7 @@ type EarningResponse struct {
 	ScheduledAt   time.Time `json:"scheduled_at"`
 	DogName       string    `json:"dog_name"`
 	OwnerName     string    `json:"owner_name"`
-	Kind          string    `json:"kind"` // "walk" | "late_cancellation"
+	Kind          string    `json:"kind"` // "walk" | "late_cancellation" | "owner_no_show"
 	GrossAmount   int64     `json:"gross_amount"`
 	FeeAmount     int64     `json:"fee_amount"`
 	PenaltyAmount int64     `json:"penalty_amount"` // a late walk's penalty (ST08), refunded to the owner; 0 otherwise

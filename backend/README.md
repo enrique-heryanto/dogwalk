@@ -159,7 +159,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `user` | users (profile) | ST13, ST14 |
 | `dog` | dogs | ST13 |
 | `matchmaking` | read-only: walker_profiles, users, dogs | ST02 |
-| `booking` | bookings, walker_penalties | ST01, ST03-ST08, ST17, ST18 |
+| `booking` | bookings | ST01, ST03-ST08, ST17, ST18 |
 | `payment` | payments | Should-have |
 | `earning` | walker_earnings (ledger only, no payouts yet) | ST07 |
 | `chat` | messages | ST09, ST10 |

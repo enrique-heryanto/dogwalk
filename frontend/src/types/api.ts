@@ -252,7 +252,7 @@ export type ReviewPage = {
 // GET /earnings: the caller's walker earnings ledger, newest first. Amounts
 // are whole rupiah; amount = gross_amount - fee_amount - penalty_amount. A ledger, not a
 // payout: the money stays with the platform until payouts exist.
-export type EarningKind = 'walk' | 'late_cancellation'
+export type EarningKind = 'walk' | 'late_cancellation' | 'owner_no_show'
 
 export type Earning = {
   id: number

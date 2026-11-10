@@ -251,7 +251,7 @@ CREATE TABLE walker_earnings (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     walker_id    BIGINT NOT NULL REFERENCES users (id),
     booking_id   BIGINT NOT NULL UNIQUE REFERENCES bookings (id),
-    kind         TEXT NOT NULL,                -- 'walk' | 'late_cancellation' (checked in app)
+    kind         TEXT NOT NULL,                -- 'walk' | 'late_cancellation' | 'owner_no_show' (checked in app)
     gross_amount BIGINT NOT NULL,              -- whole rupiah the platform kept for the booking
     fee_amount     BIGINT NOT NULL,            -- the platform's cut
     penalty_amount BIGINT NOT NULL,            -- ST08: a late walk's penalty, refunded to the owner; 0 otherwise

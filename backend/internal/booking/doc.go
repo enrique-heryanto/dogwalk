@@ -40,8 +40,8 @@
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //	PhotoStore        end-of-walk photos                   (platform/storage)
 //	Earnings          walker earnings ledger: a completed walk (less a
-//	                  late walk's penalty), or a late cancellation's
-//	                  kept share                               (earning)
+//	                  late walk's penalty), or the kept share of a late
+//	                  cancellation or an owner no-show         (earning)
 //
 // Payment window: the walker is held for 30 minutes plus a 2-minute grace
 // for payments already made but not yet confirmed. A payment confirmed after

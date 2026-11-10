@@ -6,6 +6,7 @@ import "time"
 const (
 	KindWalk             = "walk"
 	KindLateCancellation = "late_cancellation"
+	KindOwnerNoShow      = "owner_no_show"
 )
 
 // NewEarning is a walker_earnings row to insert. Amounts are whole rupiah;

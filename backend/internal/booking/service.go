@@ -149,6 +149,7 @@ type Earnings interface {
 	// rupiah, for the owner's refund; 0 if it wasn't late.
 	RecordWalk(ctx context.Context, walkerID, bookingID, gross int64, late bool) (int64, error)
 	RecordLateCancellation(ctx context.Context, walkerID, bookingID, gross int64) error
+	RecordOwnerNoShow(ctx context.Context, walkerID, bookingID, gross int64) error
 }
 
 // PhotoStore keeps the end-of-walk photos (internal/platform/storage).
@@ -1099,7 +1100,7 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 			// The walker waited at pickup: they earn what the owner didn't
 			// get back (less the platform fee).
 			if ownerNoShow {
-				if err := s.earnings.RecordLateCancellation(ctx, b.WalkerID, b.ID, b.TotalPrice-refund); err != nil {
+				if err := s.earnings.RecordOwnerNoShow(ctx, b.WalkerID, b.ID, b.TotalPrice-refund); err != nil {
 					return err
 				}
 			}

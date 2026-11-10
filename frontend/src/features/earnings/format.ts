@@ -4,4 +4,5 @@ import type { EarningKind } from '@/types/api'
 export const earningKindLabel: Record<EarningKind, string> = {
   walk: 'Walk',
   late_cancellation: 'Late cancellation by owner',
+  owner_no_show: "Owner didn't show up",
 }
