@@ -8,7 +8,7 @@
 //	detect_late_walks        every 1m   booking.Service.MarkLate        -> is_late, notify owner (ST08)
 //	retention_cleanup        daily      booking.Service.PurgeDeadBookings -> hard-delete terminal rows > 90 days
 //
-// Built: the two expire_* jobs (registered in internal/app.Jobs). The others
-// come with their features. Each job runs with a per-run timeout and never
+// Built: the two expire_* jobs and detect_late_walks (registered in
+// internal/app.Jobs). retention_cleanup comes with its feature. Each job runs with a per-run timeout and never
 // overlaps itself.
 package worker

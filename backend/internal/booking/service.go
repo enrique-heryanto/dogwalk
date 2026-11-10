@@ -16,6 +16,7 @@ import (
 	"dogwalk/pkg/clock"
 	"dogwalk/pkg/geo"
 	"dogwalk/pkg/imageupload"
+	"dogwalk/pkg/rupiah"
 	"dogwalk/pkg/schedule"
 )
 
@@ -36,8 +37,8 @@ const (
 	// acceptanceWindow is how long the walker has to answer a paid booking (ST04).
 	acceptanceWindow = 20 * time.Minute
 	// startEarlyWindow is how long before scheduled_at the walker may start a
-	// confirmed walk (ST06). There's no upper bound yet: a walk that never
-	// starts is for late detection (ST08) and cancellation (ST05) to handle.
+	// confirmed walk (ST06). There's no upper bound: a walk that never starts
+	// is flagged late (late.go, ST08) and left to the owner to cancel (ST05).
 	startEarlyWindow = 15 * time.Minute
 	// earlyEndRatio flags a walk that ran under this share of its
 	// duration_minutes as ended early (ST07). The walker may still end it -
@@ -92,6 +93,7 @@ type Repository interface {
 	UpdateState(ctx context.Context, b Booking) (time.Time, error)
 	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
+	ListLate(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 }
 
 // TxRunner runs fn in one transaction; repositories called with the ctx it
@@ -137,9 +139,11 @@ type Notifier interface {
 // Earnings records what a walk paid its walker in the earnings ledger
 // (earning). Both join the caller's transaction, so an earning is written
 // with the transition that earned it. Amounts are the gross, whole rupiah;
-// the platform fee is earning's business.
+// the platform fee and the late penalty's rate are earning's business.
 type Earnings interface {
-	RecordWalk(ctx context.Context, walkerID, bookingID, gross int64) error
+	// RecordWalk returns the penalty charged for a late walk (ST08), whole
+	// rupiah, for the owner's refund; 0 if it wasn't late.
+	RecordWalk(ctx context.Context, walkerID, bookingID, gross int64, late bool) (int64, error)
 	RecordLateCancellation(ctx context.Context, walkerID, bookingID, gross int64) error
 }
 
@@ -466,7 +470,8 @@ type StartParams struct {
 
 // Start is the walker picking the dog up: they enter the start code the
 // owner hands over (ST06), proving they have the dog, and the walk moves to
-// in_progress. It opens startEarlyWindow before scheduled_at.
+// in_progress. It opens startEarlyWindow before scheduled_at. A walk started
+// late is flagged is_late here if MarkLate hasn't yet (late.go).
 //
 // A wrong code changes nothing and isn't counted. There's no attempt limit
 // yet; only the booking's own walker can try at all.
@@ -492,6 +497,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 			return errInvalidStartCode()
 		}
 
+		b.IsLate = isLate(b, now)
 		b.Status = StatusInProgress
 		b.StartedAt = &now
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
@@ -523,6 +529,9 @@ type EndParams struct {
 // approval - a walk that ran short is flagged instead (endedEarly), and then
 // the walker must say why (early_end_reason_required). A full-length walk
 // needs no reason; one sent anyway is dropped.
+//
+// A late walk (is_late, ST08) costs the walker a share of their earning,
+// refunded to the owner in the same transaction (refund_amount).
 //
 // The photo is checked before anything else, and only written once the
 // booking is known to be endable (status, reason), so a refused end never
@@ -566,12 +575,21 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 		saved = true
 		b.EndPhotoPath = &relPath
 
-		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+		// A walk ended early still pays in full: the photo and reason are
+		// the owner's say. A late one doesn't: its penalty goes back to the
+		// owner, who waited.
+		penalty, err := s.earnings.RecordWalk(ctx, b.WalkerID, b.ID, b.TotalPrice, b.IsLate)
+		if err != nil {
 			return err
 		}
-		// A walk ended early still pays in full: the photo and reason are
-		// the owner's say.
-		if err := s.earnings.RecordWalk(ctx, b.WalkerID, b.ID, b.TotalPrice); err != nil {
+		if penalty > 0 {
+			if err := s.payments.Refund(ctx, b.ID, penalty, now); err != nil {
+				return err
+			}
+			b.RefundAmount = &penalty
+		}
+
+		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
 		}
 
@@ -590,6 +608,9 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 	msg := fmt.Sprintf("Walk %s is done", ended.Code)
 	if endedEarly(ended) {
 		msg = fmt.Sprintf("Walk %s ended early (%d of %d min)", ended.Code, walkedMinutes(ended), ended.DurationMinutes)
+	}
+	if ended.RefundAmount != nil {
+		msg += fmt.Sprintf(". The walker was late, so %s has been refunded to you", rupiah.Format(*ended.RefundAmount))
 	}
 	s.notifier.Notify(ctx, ended.OwnerID, "walk_completed", msg, ended.ID)
 
@@ -659,7 +680,8 @@ type CancelParams struct {
 //
 //   - Owner: an unpaid booking releases the walker and closes its checkout;
 //     a pending one is refunded in full; a confirmed one in full until the
-//     late-cancel window, partly inside it. The reason is optional.
+//     late-cancel window, partly inside it, and in full again once the walk
+//     is late (late.go, ST08). The reason is optional.
 //   - Walker: only a confirmed walk (a pending one is rejected instead), with
 //     a reason (cancellation_reason_required otherwise); the owner is
 //     refunded in full.
@@ -690,6 +712,7 @@ func (s *Service) Cancel(ctx context.Context, p CancelParams) (Booking, error) {
 					return err
 				}
 			case StatusPending, StatusConfirmed:
+				b.IsLate = isLate(b, now)
 				amount := ownerRefund(b, now)
 				if err := s.payments.Refund(ctx, b.ID, amount, now); err != nil {
 					return err
@@ -889,6 +912,56 @@ func (s *Service) ExpirePending(ctx context.Context) (int, error) {
 	}
 
 	return expired, errors.Join(errs...)
+}
+
+// MarkLate flags up to expireBatchSize confirmed walks the walker hasn't
+// started by lateAfter past scheduled_at (worker job, ST08), and tells both
+// sides: the owner may now cancel for a full refund or keep waiting. Like
+// ExpirePending, each booking gets its own transaction.
+func (s *Service) MarkLate(ctx context.Context) (int, error) {
+	ids, err := s.repo.ListLate(ctx, s.clock.Now().Add(-lateAfter), expireBatchSize)
+	if err != nil {
+		return 0, apperr.Internal("booking_mark_late_failed", "could not list late walks", err)
+	}
+
+	var (
+		marked int
+		errs   []error
+	)
+	for _, id := range ids {
+		var b Booking
+		done := false
+		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+			var err error
+			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+				return err
+			}
+			// Started, cancelled or flagged since it was listed.
+			if b.Status != StatusConfirmed || b.IsLate {
+				return nil
+			}
+
+			b.IsLate = true
+			if _, err := s.repo.UpdateState(ctx, b); err != nil {
+				return err
+			}
+			done = true
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("booking %d: %w", id, err))
+			continue
+		}
+		if done {
+			marked++
+			s.notifier.Notify(ctx, b.OwnerID, "walk_late",
+				fmt.Sprintf("Your walker for %s is late. You can cancel for a full refund or keep waiting", b.Code), b.ID)
+			s.notifier.Notify(ctx, b.WalkerID, "walk_late",
+				fmt.Sprintf("You're late for %s. Start it now - the owner may cancel, and a late walk pays less", b.Code), b.ID)
+		}
+	}
+
+	return marked, errors.Join(errs...)
 }
 
 func (s *Service) checkReviewGate(ctx context.Context, userID int64) error {

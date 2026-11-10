@@ -110,5 +110,6 @@ func Jobs(s Services) []worker.Job {
 	return []worker.Job{
 		{Name: "expire_unpaid_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpireUnpaid},
 		{Name: "expire_pending_bookings", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.ExpirePending},
+		{Name: "detect_late_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.MarkLate},
 	}
 }

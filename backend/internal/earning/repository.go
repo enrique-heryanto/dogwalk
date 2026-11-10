@@ -21,11 +21,11 @@ func NewRepository(db *sqlx.DB) *sqlxRepository {
 
 func (r *sqlxRepository) Create(ctx context.Context, n NewEarning) error {
 	const query = `
-		INSERT INTO walker_earnings (walker_id, booking_id, kind, gross_amount, fee_amount, amount)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO walker_earnings (walker_id, booking_id, kind, gross_amount, fee_amount, penalty_amount, amount)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
 	_, err := postgres.Ext(ctx, r.db).ExecContext(ctx, query,
-		n.WalkerID, n.BookingID, n.Kind, n.GrossAmount, n.FeeAmount, n.Amount,
+		n.WalkerID, n.BookingID, n.Kind, n.GrossAmount, n.FeeAmount, n.PenaltyAmount, n.Amount,
 	)
 	return err
 }
@@ -34,7 +34,7 @@ func (r *sqlxRepository) Create(ctx context.Context, n NewEarning) error {
 // join keeps deleted dogs: they're still part of the walk's history.
 func (r *sqlxRepository) ListByWalker(ctx context.Context, walkerID int64) ([]ListedEarning, error) {
 	const query = `
-		SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.amount, e.created_at,
+		SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.penalty_amount, e.amount, e.created_at,
 		       b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
 		FROM walker_earnings AS e
 		JOIN bookings AS b ON b.id = e.booking_id

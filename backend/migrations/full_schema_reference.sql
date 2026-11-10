@@ -135,8 +135,8 @@ CREATE TABLE bookings (
     cancelled_at           TIMESTAMPTZ,
     cancellation_reason    TEXT,                         -- optional for the owner, required for the walker (app-enforced)
     cancelled_by           TEXT,                         -- 'pet-owner' | 'walker' (checked in app)
-    refund_amount          BIGINT,                       -- whole rupiah back to the owner on cancelling; NULL if nothing was paid
-    is_late                BOOLEAN NOT NULL,
+    refund_amount          BIGINT,                       -- whole rupiah back to the owner on cancelling, or a late walk's penalty on completing; NULL if none
+    is_late                BOOLEAN NOT NULL,             -- ST08: confirmed and not started by a grace period after scheduled_at (internal/booking/late.go)
 
     -- reviews (ST11, ST12): NULL until that side submits its review
     owner_reviewed_at      TIMESTAMPTZ,
@@ -161,6 +161,9 @@ CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)
     WHERE status = 'awaiting_payment';
 CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_at)
     WHERE status = 'pending';
+-- Late-detection sweep (ST08).
+CREATE INDEX bookings_late_check_idx ON bookings (scheduled_at)
+    WHERE status = 'confirmed' AND NOT is_late;
 
 -- ReviewGate: completed bookings still owing a review.
 CREATE INDEX bookings_owner_review_due_idx ON bookings (owner_id)
@@ -245,18 +248,10 @@ CREATE TABLE walker_earnings (
     booking_id   BIGINT NOT NULL UNIQUE REFERENCES bookings (id),
     kind         TEXT NOT NULL,                -- 'walk' | 'late_cancellation' (checked in app)
     gross_amount BIGINT NOT NULL,              -- whole rupiah the platform kept for the booking
-    fee_amount   BIGINT NOT NULL,              -- the platform's cut
-    amount       BIGINT NOT NULL,              -- the walker's earning
+    fee_amount     BIGINT NOT NULL,            -- the platform's cut
+    penalty_amount BIGINT NOT NULL,            -- ST08: a late walk's penalty, refunded to the owner; 0 otherwise
+    amount       BIGINT NOT NULL,              -- the walker's earning: gross - fee - penalty
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX walker_earnings_walker_idx ON walker_earnings (walker_id, created_at DESC);
-
-CREATE TABLE walker_penalties (
-    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    booking_id BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
-    walker_id  BIGINT NOT NULL REFERENCES users (id),
-    amount     NUMERIC NOT NULL,
-    reason     TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);

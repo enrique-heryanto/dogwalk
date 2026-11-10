@@ -12,9 +12,11 @@ import "time"
 //   - The owner cancelling a confirmed walk is refunded in full until
 //     lateCancelWindow before scheduled_at, and lateCancelRefundPercent of the
 //     price inside it - the walker held that slot and turned other walks down.
-//     Until late detection (ST08) exists, that rate also applies after
-//     scheduled_at. The part the owner doesn't get back is the walker's
-//     earning (internal/earning, less the platform fee).
+//     The part the owner doesn't get back is the walker's earning
+//     (internal/earning, less the platform fee).
+//   - Once the walk is late (late.go: the walker hasn't started it by
+//     lateAfter past scheduled_at), the owner cancelling is refunded in full
+//     again, and the walker earns nothing.
 //   - The walker cancelling a confirmed walk always refunds the owner in full,
 //     and must say why.
 const (
@@ -44,6 +46,9 @@ func lateCancellationRefund(b Booking) int64 {
 
 // ownerRefund is what the owner gets back cancelling a paid booking at now.
 func ownerRefund(b Booking, now time.Time) int64 {
+	if isLate(b, now) {
+		return b.TotalPrice
+	}
 	if b.Status == StatusConfirmed && !now.Before(freeCancellationUntil(b)) {
 		return lateCancellationRefund(b)
 	}

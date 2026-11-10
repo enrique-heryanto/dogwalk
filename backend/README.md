@@ -148,7 +148,7 @@ deadline logic is testable), `geo` (haversine distance for matchmaking), `httpx`
 (the shared JSON response envelope and binding helpers), `imageupload` (sniffs an
 uploaded image's real type, picks a random storage path, and maps upload failures to
 field-prefixed error codes like `avatar_too_large` — shared by user and dog avatars), `jwt` (sign/parse
-access tokens). Every domain and platform package may import from `pkg/`, but `pkg/` never
+access tokens), `rupiah` (renders whole-rupiah amounts as `Rp 9.000` for messages). Every domain and platform package may import from `pkg/`, but `pkg/` never
 imports `internal/` — that's what keeps these packages generic.
 
 ## Domains

@@ -11,8 +11,11 @@
 //	RecordLateCancellation   the owner cancelled inside the late window: the
 //	                         part of the price the owner didn't get back
 //
-// Either way the walker earns gross minus platformFeePercent of it. A walker
-// cancelling earns nothing, so nothing is recorded.
+// Either way the walker earns gross minus platformFeePercent of it. A late
+// walk (ST08) that still happened also loses latePenaltyPercent of what's
+// left (penalty_amount); RecordWalk returns it so booking can refund it to
+// the owner. A walker cancelling, or an owner cancelling a late walk, earns
+// nothing, so nothing is recorded.
 //
 // Routes: GET /api/v1/earnings - the caller's earnings and their total. Any
 // account can call it; one that never walked gets an empty list.

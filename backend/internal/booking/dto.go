@@ -68,12 +68,12 @@ type BookingResponse struct {
 	CancelledAt          *time.Time `json:"cancelled_at"`
 	CancellationReason   *string    `json:"cancellation_reason"`
 	CancelledBy          *string    `json:"cancelled_by"`  // "pet-owner" | "walker"
-	RefundAmount         *int64     `json:"refund_amount"` // whole rupiah back to the owner on cancelling
+	RefundAmount         *int64     `json:"refund_amount"` // whole rupiah back to the owner: on cancelling, or a late walk's penalty on completing (ST08)
 	// The cancellation policy as it applies to this booking, for its owner
 	// while they can still cancel a paid one (see cancellation.go); null
 	// otherwise. Before free_cancellation_until the refund is total_price,
-	// after it late_cancellation_refund. A pending booking is always free,
-	// so its free_cancellation_until is null.
+	// after it late_cancellation_refund. A pending or late (is_late) booking
+	// is always free, so its free_cancellation_until is null.
 	FreeCancellationUntil  *time.Time `json:"free_cancellation_until"`
 	LateCancellationRefund *int64     `json:"late_cancellation_refund"`
 	IsLate                 bool       `json:"is_late"`
@@ -124,7 +124,9 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 
 	if p == PartyOwner {
 		res.StartCode = b.StartCode
-		if b.Status == StatusConfirmed {
+		// A late walk cancels for a full refund (late.go), like a pending
+		// one, so it gets no window.
+		if b.Status == StatusConfirmed && !b.IsLate {
 			until := freeCancellationUntil(b)
 			late := lateCancellationRefund(b)
 			res.FreeCancellationUntil = &until

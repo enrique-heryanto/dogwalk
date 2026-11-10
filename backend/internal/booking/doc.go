@@ -1,7 +1,7 @@
 // Package booking is the core context: one booking per walk, from the owner
 // tapping "Book" to the walk ending (ST01, ST03-ST08, ST17, ST18).
 //
-// Tables: bookings, walker_penalties.
+// Table: bookings.
 //
 // A Booking is the owner's ask to one walker and, once accepted, the walk
 // itself - a single row with a single status:
@@ -16,9 +16,11 @@
 // payment_expired. Confirmed moves to in_progress (start_code verified, ST06)
 // -> completed (ST07), or cancelled (ST05) by either side under the policy in
 // cancellation.go (owner: full refund until 2h before, 50% inside; walker:
-// reason required, owner refunded in full). Late detection (ST08) sets
-// is_late and records a walker_penalty. State transitions are enforced in
-// service.go, nowhere else.
+// reason required, owner refunded in full). A confirmed walk not started by
+// 15 minutes past scheduled_at is late (ST08, late.go): is_late is set, the
+// owner may cancel for a full refund, and a late walk that still happens
+// costs the walker a share of their earning, refunded to the owner. State
+// transitions are enforced in service.go, nowhere else.
 //
 // Consumer-declared interfaces, wired by internal/app:
 //
@@ -28,15 +30,16 @@
 //	DogReader         active dog's walk length             (dog)
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //	PhotoStore        end-of-walk photos                   (platform/storage)
-//	Earnings          walker earnings ledger: a completed walk, or a late
-//	                  cancellation's kept share                (earning)
+//	Earnings          walker earnings ledger: a completed walk (less a
+//	                  late walk's penalty), or a late cancellation's
+//	                  kept share                               (earning)
 //
 // Payment window: the walker is held for 30 minutes plus a 2-minute grace
 // for payments already made but not yet confirmed. A payment confirmed after
 // that, or after the owner cancelled, is refunded automatically.
 //
-// Worker entry points: ExpireUnpaid, ExpirePending (built, one transaction
-// per booking); MarkLate, PurgeDeadBookings (not yet).
+// Worker entry points: ExpireUnpaid, ExpirePending, MarkLate (built, one
+// transaction per booking); PurgeDeadBookings (not yet).
 //
 // Double-booking: the hold on a walker's slot is the booking's status
 // (awaiting_payment / pending inside their deadline, or confirmed /
@@ -59,8 +62,8 @@
 // under 80% of duration_minutes comes back ended_early (derived, not stored),
 // and needs the reason (early_end_reason_required otherwise). A full-length
 // walk needs none, and one sent is dropped.
-// Not built yet: GET /api/v1/history, late detection and walker penalties (ST08).
+// Not built yet: GET /api/v1/history.
 //
 // Files: model.go, repository.go, service.go, cancellation.go (the ST05
-// policy), handler.go, dto.go, errors.go.
+// policy), late.go (the ST08 policy), handler.go, dto.go, errors.go.
 package booking
