@@ -108,6 +108,13 @@ export type Booking = {
   acceptance_deadline_at: string | null
   responded_at: string | null
   start_code: string | null // owner's view only; always null for the walker
+  // The walker's "I'm here, owner isn't": when they reported the owner missing,
+  // and, while still confirmed, when the owner must hand over the start code by
+  // (the walk is cancelled as an owner no-show after). late_at: when an
+  // unreported confirmed walk becomes late, which also closes reporting.
+  owner_missing_at: string | null
+  owner_deadline_at: string | null
+  late_at: string | null
   started_at: string | null
   ended_at: string | null
   // Who completed it: the walker, or 'system' when they never ended it and it

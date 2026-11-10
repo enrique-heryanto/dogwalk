@@ -50,6 +50,8 @@ export function BookingDetails({
   const showEndWalk = !isOwner && booking.status === 'in_progress'
   // The walker's side of this lives in StartWalk, next to the start form.
   const showLate = isOwner && booking.status === 'confirmed' && booking.is_late
+  // The walker reported the owner missing; StartWalk has the walker's side.
+  const showOwnerMissing = isOwner && booking.status === 'confirmed' && booking.owner_deadline_at !== null
 
   return (
     <div className="flex flex-col gap-4">
@@ -88,6 +90,19 @@ export function BookingDetails({
             <p className="text-sm font-bold text-error">{walker.name} is late</p>
             <p className="text-helper text-text-muted">
               You can cancel for a full refund, or keep waiting.
+            </p>
+          </div>
+        )}
+
+        {showOwnerMissing && booking.owner_deadline_at && (
+          <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
+            <p className="text-sm font-bold text-error">{walker.name} is at pickup</p>
+            <p className="text-helper text-text-muted">
+              Hand over the start code by {formatTime(booking.owner_deadline_at)}, or the walk is
+              cancelled
+              {booking.late_cancellation_refund !== null &&
+                ` and you'll get ${formatRupiah(booking.late_cancellation_refund)} back`}
+              .
             </p>
           </div>
         )}
@@ -227,7 +242,10 @@ function refundLabel(b: BookingListItem, isOwner: boolean) {
 // cancelled before it was recorded who did.
 function cancelledByLabel(b: BookingListItem, side: BookingSide) {
   if (!b.cancelled_by) return 'Cancelled'
-  if (b.cancelled_by === 'system') return 'Cancelled automatically: the walk was never started'
+  if (b.cancelled_by === 'system')
+    return b.owner_missing_at
+      ? "Cancelled automatically: the owner didn't show up"
+      : 'Cancelled automatically: the walk was never started'
   if (b.cancelled_by === side) return 'Cancelled by you'
   return `Cancelled by ${b.cancelled_by === 'walker' ? b.walker.name : b.owner.name}`
 }

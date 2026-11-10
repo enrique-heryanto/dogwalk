@@ -24,11 +24,40 @@ const startEarlyWindowMs = startEarlyMinutes * 60_000
 export const startOpensAt = (b: Pick<Booking, 'scheduled_at'>) =>
   Date.parse(b.scheduled_at) - startEarlyWindowMs
 
-// When the walker can no longer start it: the end of its slot. Mirrors the
-// backend's noShowAt - from then the walk is a no-show, cancelled with a full
-// refund to the owner. The server has the final say (start_window_closed).
-export const startClosesAt = (b: Pick<Booking, 'scheduled_at' | 'duration_minutes'>) =>
-  Date.parse(b.scheduled_at) + b.duration_minutes * 60_000
+// When the walker can no longer start it: the owner's deadline if the walker
+// reported them missing (from the server), else the end of its slot, mirroring
+// the backend's noShowAt. From then the walk is a no-show and gets cancelled.
+// The server has the final say (start_window_closed).
+export const startClosesAt = (
+  b: Pick<Booking, 'scheduled_at' | 'duration_minutes' | 'owner_deadline_at'>,
+) =>
+  b.owner_deadline_at
+    ? Date.parse(b.owner_deadline_at)
+    : Date.parse(b.scheduled_at) + b.duration_minutes * 60_000
+
+// Whether the walker can tap "I'm here, owner isn't": from scheduled_at until
+// the walk would be late (late_at, from the server), once.
+export const canReportOwnerMissing = (
+  b: Pick<Booking, 'scheduled_at' | 'late_at' | 'owner_missing_at'>,
+  now: number,
+) =>
+  b.owner_missing_at === null &&
+  b.late_at !== null &&
+  now >= Date.parse(b.scheduled_at) &&
+  now < Date.parse(b.late_at)
+
+// Copy for a failed "I'm here, owner isn't".
+export function reportOwnerMissingErrorMessage(error: unknown) {
+  const code = error instanceof ApiError ? error.code : undefined
+  switch (code) {
+    case 'too_early_to_report':
+      return "You can report this from the walk's scheduled time."
+    case 'report_window_closed':
+      return "It's too late to report this: the walk already counts as late."
+    default:
+      return genericErrorMessage(error)
+  }
+}
 
 // Explains when a not-yet-open walk can be started, and why then.
 export const startOpensMessage = (opensAt: number, now: number) =>

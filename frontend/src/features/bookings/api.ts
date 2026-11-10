@@ -82,6 +82,21 @@ export function useStartBooking(id: number | null) {
   )
 }
 
+// POST /bookings/:id/owner-missing: the walker's "I'm here, owner isn't".
+// Same cache handling as useStartBooking.
+export function useReportOwnerMissing(id: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<Booking, unknown, string | null, void, BookingListItem | undefined>(
+    id === null ? null : `/bookings/${id}`,
+    (path) => api.post<Booking>(`${path}/owner-missing`),
+    {
+      populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
+      revalidate: false,
+      onSuccess: () => void mutate('/bookings'),
+    },
+  )
+}
+
 // POST /bookings/:id/end: the photo the walker took at the end (already
 // shrunk), and why they're ending early, if they are and want to say.
 export type EndBookingBody = { photo: File; earlyEndReason: string | null }
