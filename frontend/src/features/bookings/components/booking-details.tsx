@@ -23,8 +23,9 @@ export type PaymentAction = {
 // page's h1 (the booking code). The route shows the pickup map above it.
 // While it's unpaid, the owner also gets a countdown and Continue payment;
 // once confirmed, the owner sees the start code and the walker gets Start walk;
-// in progress, both sides see its progress and the walker gets End walk. A finished walk shows both sides its
-// summary: the walker's end photo, how long it ran, and any early end. Until
+// in progress, both sides see its progress and the walker gets End walk. A confirmed walk the walker
+// hasn't started in time is flagged late (is_late) for both sides. A finished walk shows both sides its
+// summary: the walker's end photo, how long it ran, any early end, and a late walk's refund. Until
 // the walk starts, either side can cancel it from a card at the bottom.
 export function BookingDetails({
   booking,
@@ -47,6 +48,7 @@ export function BookingDetails({
   const showPayment = isOwner && booking.status === 'awaiting_payment'
   const showStartWalk = !isOwner && booking.status === 'confirmed'
   const showEndWalk = !isOwner && booking.status === 'in_progress'
+  const showLate = booking.status === 'confirmed' && booking.is_late
 
   return (
     <div className="flex flex-col gap-4">
@@ -80,6 +82,19 @@ export function BookingDetails({
           </div>
         )}
 
+        {showLate && (
+          <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
+            <p className="text-sm font-bold text-error">
+              {isOwner ? `${walker.name} is late` : "You're late for this walk"}
+            </p>
+            <p className="text-helper text-text-muted">
+              {isOwner
+                ? 'You can cancel for a full refund, or keep waiting.'
+                : `Start it as soon as you can. ${owner.name} may cancel, and a late walk pays less.`}
+            </p>
+          </div>
+        )}
+
         {showStartWalk && <StartWalk booking={booking} />}
         {booking.status === 'in_progress' && <WalkProgress booking={booking} />}
         {showEndWalk && <EndWalk booking={booking} />}
@@ -101,7 +116,7 @@ export function BookingDetails({
         )}
       </section>
 
-      {booking.status === 'completed' && <WalkSummary booking={booking} />}
+      {booking.status === 'completed' && <WalkSummary booking={booking} isOwner={isOwner} />}
 
       <Card title="When & where">
         <dl className="flex flex-col divide-y divide-line">
@@ -143,7 +158,7 @@ export function BookingDetails({
 
 // How a finished walk went: the photo the walker took at the end, how long it
 // ran against the plan, and, if it ended early, the walker's reason.
-function WalkSummary({ booking }: { booking: BookingListItem }) {
+function WalkSummary({ booking, isOwner }: { booking: BookingListItem; isOwner: boolean }) {
   const photo = assetUrl(booking.end_photo_url)
   // Completed walks always have ended_at, which walkedMinutes measures to.
   const minutes = booking.ended_at ? walkedMinutes(booking, Date.parse(booking.ended_at)) : 0
@@ -165,6 +180,16 @@ function WalkSummary({ booking }: { booking: BookingListItem }) {
           <p className="text-sm font-bold text-text-label">Ended early</p>
           <p className="text-helper break-words text-text-muted">
             {booking.early_end_reason ?? 'No reason given.'}
+          </p>
+        </div>
+      )}
+      {booking.refund_amount !== null && (
+        <div className="flex flex-col gap-0.5 rounded-2xl bg-surface-muted p-4">
+          <p className="text-sm font-bold text-text-label">Walk started late</p>
+          <p className="text-helper text-text-muted">
+            {isOwner
+              ? `You were refunded ${formatRupiah(booking.refund_amount)} for the wait.`
+              : `${formatRupiah(booking.refund_amount)} of your earning went back to ${booking.owner.name}.`}
           </p>
         </div>
       )}

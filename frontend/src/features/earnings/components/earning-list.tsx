@@ -33,6 +33,7 @@ export function EarningList({ earnings }: { earnings: Earning[] }) {
               </p>
               <p className="text-helper text-text-muted tabular-nums">
                 {formatRupiah(e.gross_amount)} − {formatRupiah(e.fee_amount)} fee
+                {e.penalty_amount > 0 && <> − {formatRupiah(e.penalty_amount)} late penalty</>}
               </p>
             </div>
             <p className="shrink-0 font-bold tabular-nums">{formatRupiah(e.amount)}</p>

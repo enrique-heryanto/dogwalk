@@ -235,7 +235,7 @@ export type ReviewPage = {
 }
 
 // GET /earnings: the caller's walker earnings ledger, newest first. Amounts
-// are whole rupiah; amount = gross_amount - fee_amount. A ledger, not a
+// are whole rupiah; amount = gross_amount - fee_amount - penalty_amount. A ledger, not a
 // payout: the money stays with the platform until payouts exist.
 export type EarningKind = 'walk' | 'late_cancellation'
 
@@ -249,13 +249,16 @@ export type Earning = {
   kind: EarningKind
   gross_amount: number
   fee_amount: number
+  // A late walk's penalty (ST08), refunded to the owner; 0 otherwise.
+  penalty_amount: number
   amount: number
   created_at: string
 }
 
 export type Earnings = {
   total_amount: number
-  // The rate new earnings are charged; each entry carries its actual fee.
+  // The rates new earnings are charged; each entry carries its actual fee and penalty.
   platform_fee_percent: number
+  late_penalty_percent: number
   earnings: Earning[]
 }
