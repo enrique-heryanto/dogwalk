@@ -4,6 +4,7 @@ import { QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
+import { LogoutButton } from '@/features/auth/components/logout-button'
 import { useMe, useRemoveMyAvatar, useUploadMyAvatar } from '@/features/profile/api'
 import { LocationMissingAlert } from '@/features/profile/components/location-missing-alert'
 import { ProfileForm } from '@/features/profile/components/profile-form'
@@ -62,6 +63,9 @@ export default function ProfileRoute() {
           </>
         )}
       </QueryState>
+
+      {/* Outside QueryState: signing out works even if the profile won't load. */}
+      <LogoutButton />
     </div>
   )
 }
