@@ -69,6 +69,7 @@ function ReviewsCard<R extends ListedReview>({
       >
         {(pages) => (
           <ReviewList
+            label={`Reviews: ${title}`}
             reviews={pages.flatMap((page) => page.reviews)}
             emptyText={emptyText}
             hasMore={hasMore}

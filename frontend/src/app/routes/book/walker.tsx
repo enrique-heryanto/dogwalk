@@ -98,6 +98,7 @@ export default function BookWalkerRoute() {
                   >
                     {(pages) => (
                       <ReviewList
+                        label="Reviews"
                         reviews={pages.flatMap((page) => page.reviews)}
                         emptyText="No reviews yet. Their first walk could be yours."
                         hasMore={lastPage?.next_cursor != null}

@@ -5,6 +5,8 @@ import type { Review } from '@/types/api'
 import { formatDate } from '@/utils/format'
 
 type ReviewListProps = {
+  // Names the scrollable list for screen readers.
+  label: string
   // Someone's (Review) or a dog's (DogReview): only what both have is shown.
   reviews: Pick<Review, 'id' | 'rating' | 'comment' | 'reviewer' | 'created_at'>[]
   // Shown instead of the list when there are none.
@@ -17,13 +19,22 @@ type ReviewListProps = {
 
 // Reviews, newest first, with "Show more" while there are pages left: a
 // walker's (their page), an owner's or a dog's (an incoming request).
-export function ReviewList({ reviews, emptyText, hasMore, loadingMore, onMore }: ReviewListProps) {
+// Capped in height and scrolls inside its card, so a long list doesn't stretch
+// the page.
+export function ReviewList({ label, reviews, emptyText, hasMore, loadingMore, onMore }: ReviewListProps) {
   if (reviews.length === 0) {
     return <p className="text-text-muted">{emptyText}</p>
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // Focusable so keyboard users can scroll it; -m-1 p-1 keeps the "Show
+    // more" focus outline from being clipped.
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      className="-m-1 flex max-h-96 flex-col gap-4 overflow-y-auto overscroll-contain rounded-2xl p-1 focus-visible:shadow-focus focus-visible:outline-none"
+    >
       <ul className="flex flex-col divide-y divide-line">
         {reviews.map((review) => (
           <li key={review.id} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
