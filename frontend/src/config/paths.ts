@@ -36,9 +36,11 @@ export const paths = {
   history: '/history',
   // The walker earnings ledger (Home's Earnings tile).
   earnings: '/earnings',
+  // Paid requests waiting on the caller's accept/reject as a walker (Home's
+  // Incoming requests card).
+  walkerRequests: '/walker/requests',
 
   // Planned: already linked to (dashboard, booking wizard) but not in app/router.tsx yet, so they
   // show the not-found page until their route lands.
   chat: '/chat',
-  walkerRequests: '/walker/requests',
 }

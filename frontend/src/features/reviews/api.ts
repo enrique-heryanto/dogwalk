@@ -1,8 +1,39 @@
 import { useSWRConfig } from 'swr'
+import useSWRInfinite from 'swr/infinite'
 import useSWRMutation from 'swr/mutation'
 import { ApiError, api } from '@/lib/api-client'
 import { genericErrorMessage } from '@/lib/form-errors'
-import type { BookingListItem, SubmittedReview } from '@/types/api'
+import type {
+  BookingListItem,
+  BookingSide,
+  DogReview,
+  Review,
+  ReviewPage,
+  SubmittedReview,
+} from '@/types/api'
+
+// A reviews list endpoint, newest first, a page (20) at a time: setSize(size
+// + 1) loads the next one. Every page carries the same summary (the average
+// and count over all reviews). null path: nothing is fetched.
+function usePagedReviews<R>(path: string | null) {
+  return useSWRInfinite<ReviewPage<R>>((index, previous: ReviewPage<R> | null) => {
+    if (path === null) return null
+    if (index === 0) return path
+    if (previous?.next_cursor == null) return null
+    return `${path}${path.includes('?') ? '&' : '?'}before=${previous.next_cursor}`
+  })
+}
+
+// Someone's reviews in one side of their bookings, never mixed: as a walker
+// (from owners; the walker's page) or as a pet owner (from walkers; weighing
+// an incoming request). null id: nothing is fetched.
+export const useUserReviews = (id: number | null, as: BookingSide) =>
+  usePagedReviews<Review>(id === null ? null : `/users/${id}/reviews?as=${as}`)
+
+// A dog's reviews from walkers (weighing an incoming request). null id:
+// nothing is fetched.
+export const useDogReviews = (id: number | null) =>
+  usePagedReviews<DogReview>(id === null ? null : `/dogs/${id}/reviews`)
 
 // POST /bookings/:id/reviews. dog only from the walker, who rates the owner
 // and the dog in one go; the owner sends none.

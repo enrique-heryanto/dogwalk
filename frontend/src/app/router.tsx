@@ -33,6 +33,7 @@ export const router = createBrowserRouter([
       { path: '/book/walkers/:id', lazy: page(() => import('./routes/book/walker')) },
       { path: '/book/checkout', lazy: page(() => import('./routes/book/checkout')) },
       { path: paths.walkerSetup, lazy: page(() => import('./routes/walker/setup')) },
+      { path: paths.walkerRequests, lazy: page(() => import('./routes/walker/requests')) },
     ],
   },
   { path: '*', lazy: page(() => import('./routes/not-found')) },

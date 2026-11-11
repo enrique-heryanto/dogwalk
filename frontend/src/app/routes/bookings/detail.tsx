@@ -10,7 +10,9 @@ import { BookingDetails } from '@/features/bookings/components/booking-details'
 import { BookingNotFound } from '@/features/bookings/components/booking-not-found'
 import { isCheckoutFailedState } from '@/features/bookings/checkout'
 import { useContinuePayment } from '@/features/bookings/hooks/use-continue-payment'
+import { sideOf } from '@/features/bookings/status'
 import { useMe } from '@/features/profile/api'
+import { RequesterReviews } from '@/features/reviews/components/requester-reviews'
 import { isUnauthenticated } from '@/lib/api-client'
 import type { BookingListItem } from '@/types/api'
 import { parseId } from '@/utils/route-params'
@@ -23,6 +25,8 @@ import { parseId } from '@/utils/route-params'
 // to be paid already (webhook still on its way), the payment-return page
 // takes over and waits for the confirmation. Checkout lands here too when the
 // booking was made but its payment page didn't open, and the page says so.
+// A paid request's walker also gets the owner's and the dog's reviews (ST03),
+// to weigh Accept against Decline.
 export default function BookingDetailRoute() {
   const id = parseId(useParams().id)
   const booking = useBooking(id)
@@ -89,6 +93,11 @@ export default function BookingDetailRoute() {
                       ? "Your walk is held, but the payment page didn't open. Try again."
                       : undefined),
                 }}
+                requestReviews={
+                  sideOf(b, userId) === 'walker' && b.status === 'pending' ? (
+                    <RequesterReviews owner={b.owner} dog={b.dog} />
+                  ) : undefined
+                }
               />
             </div>
           )}

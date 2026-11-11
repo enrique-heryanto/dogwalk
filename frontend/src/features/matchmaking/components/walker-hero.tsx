@@ -3,8 +3,7 @@ import { ButtonLink } from '@/components/ui/button'
 import { UserAvatar } from '@/components/user-avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { PublicProfile, PublicWalkerProfile, ReviewSummary } from '@/types/api'
-import { formatRupiah } from '@/utils/format'
-import { formatReviewCount, formatScore } from '../format'
+import { formatReviewCount, formatRupiah, formatScore } from '@/utils/format'
 
 type WalkerHeroProps = {
   profile: PublicProfile

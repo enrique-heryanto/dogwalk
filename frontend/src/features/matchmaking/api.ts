@@ -1,7 +1,6 @@
 import useSWR from 'swr'
-import useSWRInfinite from 'swr/infinite'
 import { ApiError } from '@/lib/api-client'
-import type { PublicProfile, ReviewPage, WalkerMatch } from '@/types/api'
+import type { PublicProfile, WalkerMatch } from '@/types/api'
 
 // What GET /walkers searches by: the owner's dog, the walk's start, and the
 // pickup point.
@@ -47,15 +46,3 @@ export function useWalker(id: number | null) {
 
 export const isUserNotFound = (error: unknown) =>
   error instanceof ApiError && error.code === 'user_not_found'
-
-// Someone's reviews as a walker, newest first, a page (20) at a time:
-// setSize(size + 1) loads the next one. Every page carries the same summary
-// (their average and count over all reviews). null id: nothing is fetched.
-export function useWalkerReviews(id: number | null) {
-  return useSWRInfinite<ReviewPage>((index, previous: ReviewPage | null) => {
-    if (id === null) return null
-    if (index === 0) return `/users/${id}/reviews?as=walker`
-    if (previous?.next_cursor == null) return null
-    return `/users/${id}/reviews?as=walker&before=${previous.next_cursor}`
-  })
-}

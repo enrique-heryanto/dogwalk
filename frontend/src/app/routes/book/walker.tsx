@@ -6,12 +6,13 @@ import { walkPrice } from '@/config/app'
 import { paths } from '@/config/paths'
 import { toWalkerSearch } from '@/features/bookings/schedule'
 import { useDog } from '@/features/dogs/api'
-import { isUserNotFound, useWalker, useWalkerReviews } from '@/features/matchmaking/api'
-import { ReviewList } from '@/features/matchmaking/components/review-list'
+import { isUserNotFound, useWalker } from '@/features/matchmaking/api'
 import { SearchSummary } from '@/features/matchmaking/components/search-summary'
 import { WalkerHandles } from '@/features/matchmaking/components/walker-handles'
 import { WalkerHero } from '@/features/matchmaking/components/walker-hero'
 import { WalkerNotFound } from '@/features/matchmaking/components/walker-not-found'
+import { useUserReviews } from '@/features/reviews/api'
+import { ReviewList } from '@/features/reviews/components/review-list'
 import { isUnauthenticated } from '@/lib/api-client'
 import { parseId } from '@/utils/route-params'
 
@@ -26,7 +27,7 @@ export default function BookWalkerRoute() {
   const [params] = useSearchParams()
   const search = toWalkerSearch(params)
   const profile = useWalker(id)
-  const reviews = useWalkerReviews(id)
+  const reviews = useUserReviews(id, 'walker')
   const dog = useDog(search?.dog_id ?? null)
 
   if ([profile, reviews, dog].some((q) => isUnauthenticated(q.error))) {
@@ -98,6 +99,7 @@ export default function BookWalkerRoute() {
                     {(pages) => (
                       <ReviewList
                         reviews={pages.flatMap((page) => page.reviews)}
+                        emptyText="No reviews yet. Their first walk could be yours."
                         hasMore={lastPage?.next_cursor != null}
                         loadingMore={loadingMore}
                         onMore={() => void reviews.setSize(reviews.size + 1)}

@@ -28,6 +28,13 @@ export function formatSlot(iso: string) {
 // Time of day only: "12:30".
 export const formatTime = (iso: string) => time.format(new Date(iso))
 
+const score = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+// An average review score: 4.8.
+export const formatScore = (average: number) => score.format(average)
+
+export const formatReviewCount = (count: number) => `${count} ${count === 1 ? 'review' : 'reviews'}`
+
 // A moment relative to now: just the time if it's today ("16:12"), else with
 // the day ("Tue, 10 Nov · 16:12"), so a time days away doesn't read as today.
 export function formatTimeOrSlot(iso: string, now: number) {

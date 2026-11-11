@@ -266,11 +266,23 @@ export type SubmittedReview = {
 // average_rating is null when review_count is 0.
 export type ReviewSummary = { average_rating: number | null; review_count: number }
 
-// GET /users/:id/reviews?as=…: one page, newest first. Pass next_cursor as
-// ?before= for the next page; it's null on the last one.
-export type ReviewPage = {
+// A review a dog received from a walker (GET /dogs/:id/reviews).
+export type DogReview = {
+  id: number
+  booking_id: number
+  dog_id: number
+  rating: number // 1-5
+  comment: string | null
+  reviewer: PersonSummary
+  created_at: string
+}
+
+// GET /users/:id/reviews?as=… (Review) or GET /dogs/:id/reviews (DogReview):
+// one page, newest first. Pass next_cursor as ?before= for the next page;
+// it's null on the last one.
+export type ReviewPage<R = Review> = {
   summary: ReviewSummary
-  reviews: Review[]
+  reviews: R[]
   next_cursor: number | null
 }
 

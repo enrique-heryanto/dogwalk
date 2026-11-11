@@ -62,6 +62,28 @@ export function usePayBooking() {
   )
 }
 
+// The walker answering a paid request: accept (pending -> confirmed, the
+// owner gets their start code) or reject (pending -> rejected, the owner is
+// refunded). No body. Same cache handling as useStartBooking: merged into
+// the cached /bookings/:id, if there is one (the requests list answers
+// without it), then the /bookings list revalidates, so the request drops off
+// the list and Home.
+function useRespondToBooking(id: number | null, action: 'accept' | 'reject') {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<Booking, unknown, string | null, void, BookingListItem | undefined>(
+    id === null ? null : `/bookings/${id}`,
+    (path) => api.post<Booking>(`${path}/${action}`),
+    {
+      populateCache: (booking, current) => (current ? { ...current, ...booking } : current),
+      revalidate: false,
+      onSuccess: () => void mutate('/bookings'),
+    },
+  )
+}
+
+export const useAcceptBooking = (id: number | null) => useRespondToBooking(id, 'accept')
+export const useRejectBooking = (id: number | null) => useRespondToBooking(id, 'reject')
+
 // POST /bookings/:id/start: the code the owner handed the walker at pickup.
 export type StartBookingBody = { start_code: string }
 

@@ -1,12 +1,5 @@
 import type { MatchCriterion } from '@/types/api'
 
-const score = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-
-// An average review score: 4.8.
-export const formatScore = (average: number) => score.format(average)
-
-export const formatReviewCount = (count: number) => `${count} ${count === 1 ? 'review' : 'reviews'}`
-
 // What a walker's match_score says, for a search result: a full match, or
 // how close they come.
 export const formatMatchScore = (score: number) => (score === 100 ? 'Full match' : `${score}% match`)

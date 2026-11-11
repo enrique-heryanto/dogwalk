@@ -7,18 +7,25 @@ export type SidedBooking = BookingListItem & { side: BookingSide }
 export const sideOf = (b: BookingListItem, userId: number): BookingSide =>
   b.owner_id === userId ? 'pet-owner' : 'walker'
 
-// Paid requests waiting on the caller's accept/reject as walker, most urgent
-// first. Ones whose window has closed are dropped before the server expires them.
+// A paid request still waiting on the caller's accept/reject as its walker.
+// One whose window has closed (by the device clock) no longer counts, even
+// before the server expires it.
+export const isOpenRequest = (b: BookingListItem, userId: number, now: number) =>
+  sideOf(b, userId) === 'walker' &&
+  b.status === 'pending' &&
+  b.acceptance_deadline_at !== null &&
+  Date.parse(b.acceptance_deadline_at) > now
+
+// The caller's open requests (isOpenRequest), most urgent first, then the
+// soonest walk.
 export function incomingRequests(bookings: BookingListItem[], userId: number, now: number) {
   return bookings
-    .filter(
-      (b) =>
-        sideOf(b, userId) === 'walker' &&
-        b.status === 'pending' &&
-        b.acceptance_deadline_at !== null &&
-        Date.parse(b.acceptance_deadline_at) > now,
+    .filter((b) => isOpenRequest(b, userId, now))
+    .sort(
+      (a, b) =>
+        Date.parse(a.acceptance_deadline_at!) - Date.parse(b.acceptance_deadline_at!) ||
+        Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at),
     )
-    .sort((a, b) => Date.parse(a.acceptance_deadline_at!) - Date.parse(b.acceptance_deadline_at!))
 }
 
 // Which statuses count as upcoming, per side. A walker's pending bookings are

@@ -5,18 +5,21 @@ import type { Review } from '@/types/api'
 import { formatDate } from '@/utils/format'
 
 type ReviewListProps = {
-  reviews: Review[]
+  // Someone's (Review) or a dog's (DogReview): only what both have is shown.
+  reviews: Pick<Review, 'id' | 'rating' | 'comment' | 'reviewer' | 'created_at'>[]
+  // Shown instead of the list when there are none.
+  emptyText: string
   // There's another page to load.
   hasMore: boolean
   loadingMore: boolean
   onMore: () => void
 }
 
-// A walker's reviews, newest first, with "Show more" while there are pages
-// left.
-export function ReviewList({ reviews, hasMore, loadingMore, onMore }: ReviewListProps) {
+// Reviews, newest first, with "Show more" while there are pages left: a
+// walker's (their page), an owner's or a dog's (an incoming request).
+export function ReviewList({ reviews, emptyText, hasMore, loadingMore, onMore }: ReviewListProps) {
   if (reviews.length === 0) {
-    return <p className="text-text-muted">No reviews yet. Their first walk could be yours.</p>
+    return <p className="text-text-muted">{emptyText}</p>
   }
 
   return (

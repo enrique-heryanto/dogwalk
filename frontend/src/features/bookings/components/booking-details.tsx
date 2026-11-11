@@ -10,6 +10,7 @@ import { needsReview, sideOf } from '../status'
 import { CancelBooking } from './cancel-booking'
 import { EndWalk } from './end-walk'
 import { PaymentDue } from './payment-due'
+import { RespondToRequest } from './respond-to-request'
 import { StartWalk } from './start-walk'
 import { StatusBadge } from './status-badge'
 import { WalkProgress } from './walk-progress'
@@ -30,14 +31,19 @@ export type PaymentAction = {
 // summary: the walker's end photo, how long it ran, any early end, and a late walk's refund, plus a
 // Leave a review card until the caller's side has reviewed it. Until
 // the walk starts, either side can cancel it from a card at the bottom.
+// A paid request (pending) gives its walker Accept / Decline and, right
+// under it, requestReviews: the owner's and dog's reviews, which the route
+// supplies (they come from the reviews feature).
 export function BookingDetails({
   booking,
   userId,
   payment,
+  requestReviews,
 }: {
   booking: BookingListItem
   userId: number
   payment: PaymentAction
+  requestReviews?: ReactNode
 }) {
   const { dog, owner, walker } = booking
   const side = sideOf(booking, userId)
@@ -49,6 +55,7 @@ export function BookingDetails({
   const showStartCode =
     isOwner && booking.start_code !== null && (booking.status === 'pending' || booking.status === 'confirmed')
   const showPayment = isOwner && booking.status === 'awaiting_payment'
+  const showRespond = !isOwner && booking.status === 'pending'
   const showStartWalk = !isOwner && booking.status === 'confirmed'
   const showEndWalk = !isOwner && booking.status === 'in_progress'
   // The walker's side of this lives in StartWalk, next to the start form.
@@ -110,6 +117,7 @@ export function BookingDetails({
           </div>
         )}
 
+        {showRespond && <RespondToRequest booking={booking} />}
         {showStartWalk && <StartWalk booking={booking} />}
         {booking.status === 'in_progress' && <WalkProgress booking={booking} />}
         {showEndWalk && <EndWalk booking={booking} />}
@@ -130,6 +138,8 @@ export function BookingDetails({
           </div>
         )}
       </section>
+
+      {showRespond && requestReviews}
 
       {needsReview({ ...booking, side }) && <ReviewDue booking={booking} isOwner={isOwner} />}
       {booking.status === 'completed' && <WalkSummary booking={booking} isOwner={isOwner} />}
