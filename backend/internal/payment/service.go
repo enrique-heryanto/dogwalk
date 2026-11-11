@@ -286,6 +286,14 @@ func (s *Service) CancelCheckout(ctx context.Context, bookingID int64) error {
 		return apperr.Internal("checkout_expire_failed", "could not close the payment", err)
 	}
 	if !expired {
+		// The provider says the checkout was completed, but the row is still
+		// pending. Either the paid webhook hasn't been applied yet (its retry
+		// will mark it paid and refund it, since the booking is no longer
+		// waiting for payment), or a delayed payment method is still
+		// settling and may never pay. If no paid webhook ever lands, nothing
+		// else will notice, so leave a trail for manual reconciliation.
+		log.Printf("payment %d (booking %d): %s checkout %q was completed but the payment is still pending; if no paid webhook follows, check its payment status with the provider and refund manually if it was paid",
+			p.ID, bookingID, p.Provider, p.CheckoutRef)
 		return nil
 	}
 
