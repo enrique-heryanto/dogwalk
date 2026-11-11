@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,6 +17,9 @@ type Config struct {
 	// FrontendURL is where the payment provider sends the user back after
 	// checkout (success and cancel pages).
 	FrontendURL string
+	// CORSOrigins are the exact browser origins allowed to call the API
+	// cross-origin (comma-separated CORS_ORIGINS). Empty: same-origin only.
+	CORSOrigins []string
 	Stripe      StripeConfig
 }
 
@@ -39,6 +43,7 @@ func Load() (Config, error) {
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		UploadDir:   getEnv("UPLOAD_DIR", "./uploads"),
 		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
+		CORSOrigins: strings.FieldsFunc(os.Getenv("CORS_ORIGINS"), func(r rune) bool { return r == ',' || r == ' ' }),
 		Stripe: StripeConfig{
 			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),

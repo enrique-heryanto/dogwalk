@@ -27,7 +27,7 @@ func main() {
 	}
 	defer db.Close()
 
-	srv := server.New()
+	srv := server.New(cfg.CORSOrigins)
 	app.Wire(cfg, db, srv)
 
 	if err := srv.Run(cfg.Addr()); err != nil {

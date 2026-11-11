@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/gin-gonic/gin"
 
+	"dogwalk/internal/middleware"
 	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/httpx"
 )
@@ -12,8 +13,12 @@ type Server struct {
 	V1     *gin.RouterGroup
 }
 
-func New() *Server {
+// New builds the engine. corsOrigins are the cross-origin frontends allowed
+// to call the API; same-origin setups (the gateway, the Vite proxy) need none.
+func New(corsOrigins []string) *Server {
 	engine := gin.Default()
+	// Before any group or route: Gin copies the global chain when they're made.
+	engine.Use(middleware.CORS(corsOrigins))
 	// Gin's default is a plain-text "404 page not found"; answer with the
 	// usual error envelope instead. HandleMethodNotAllowed is off, so a known
 	// path with the wrong method lands here too.

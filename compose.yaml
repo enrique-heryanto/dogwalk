@@ -13,7 +13,6 @@ x-backend-env: &backend-env
   DATABASE_URL: *database-url
   JWT_SECRET: dev-only-change-me
   JWT_TTL: 24h
-  CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-80}
   UPLOAD_DIR: /app/uploads
   FRONTEND_URL: http://localhost:${FRONTEND_PORT:-80}
   STRIPE_SECRET_KEY: sk_test_emulator

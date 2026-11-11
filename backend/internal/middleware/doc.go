@@ -7,7 +7,8 @@
 //     domain checks the caller's side of the resource itself.
 //   - MaxBodySize(limit): caps the request body; the handler that reads it
 //     maps the resulting *http.MaxBytesError to its own error code.
-//   - CORS: allows CORS_ORIGINS for the React client.
+//   - CORS: global, installed by server.New; allows only the exact
+//     CORS_ORIGINS. CSP lives on the frontend's nginx, which serves the HTML.
 //   - RequestID, Recovery, Logger: request-id header, panic -> 500 via
 //     pkg/apperr, structured access log.
 //
