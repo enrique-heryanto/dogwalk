@@ -307,13 +307,13 @@ go run ./cmd/worker
 ```
 cd dogwalk
 cp frontend/.env.example frontend/.env        # baked into the frontend build
-docker compose up --build                     # http://localhost:5173
+docker compose up --build                     # http://localhost
 docker compose --profile seed run --rm seed   # DESTRUCTIVE: truncates, then seeds (password123)
 docker compose down -v                        # also wipes the DB and uploads volumes
 ```
 
 - Backend env is set in `compose.yaml` (`x-backend-env`), not read from `backend/.env`.
-- Host ports default to 5173 (gateway) / 8080 / 4000 / 5432. Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT` (e.g. when the non-Docker stack is running).
+- Host ports default to 80 (gateway) / 8080 / 4000 / 5433. Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT` (e.g. when the non-Docker stack is running).
 - The emulator seed for Docker is `dogwalk/stripe-emulator/emulate.config.yaml`. Its webhook targets `http://api:8080`.
 
 ## Payments
