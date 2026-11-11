@@ -48,16 +48,31 @@ export function upcomingBookings(bookings: BookingListItem[], userId: number): S
 // ones are always the caller's own.)
 const ongoingStatuses: BookingStatus[] = ['in_progress', 'confirmed', 'pending', 'awaiting_payment']
 
-// Every booking from both sides, split for the history page: ongoing (live
-// first, then soonest) and past (finished, cancelled, declined, expired;
-// latest walk first).
+// A finished walk the caller hasn't reviewed yet, from their side of it.
+// Reviews are mandatory: while any is left, the API refuses that side's next
+// booking (owner) or accept (walker) with pending_review.
+export const needsReview = (b: SidedBooking) =>
+  b.status === 'completed' &&
+  (b.side === 'pet-owner' ? b.owner_reviewed_at : b.walker_reviewed_at) === null
+
+// How many walks the caller still has to review, from both sides (nav badge).
+export const toReviewCount = (bookings: BookingListItem[], userId: number) =>
+  bookings.filter((b) => needsReview({ ...b, side: sideOf(b, userId) })).length
+
+// Every booking from both sides, split for the history page: to review
+// (finished but unreviewed, oldest walk first, so they're cleared in order),
+// ongoing (live first, then soonest) and past (finished, cancelled, declined,
+// expired; latest walk first). A walk waiting on a review is only in toReview,
+// and moves to past once reviewed.
 export function bookingHistory(bookings: BookingListItem[], userId: number) {
   const sided = bookings.map((b): SidedBooking => ({ ...b, side: sideOf(b, userId) }))
+  const byWalk = (a: SidedBooking, b: SidedBooking) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at)
   return {
+    toReview: sided.filter(needsReview).sort(byWalk),
     ongoing: sided.filter((b) => ongoingStatuses.includes(b.status)).sort(liveThenSoonest),
     past: sided
-      .filter((b) => !ongoingStatuses.includes(b.status))
-      .sort((a, b) => Date.parse(b.scheduled_at) - Date.parse(a.scheduled_at)),
+      .filter((b) => !ongoingStatuses.includes(b.status) && !needsReview(b))
+      .sort((a, b) => byWalk(b, a)),
   }
 }
 

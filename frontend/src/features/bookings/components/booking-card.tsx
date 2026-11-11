@@ -1,23 +1,25 @@
 import { ChevronRight } from 'lucide-react'
 import { Link, Navigate } from 'react-router'
-import { Button } from '@/components/ui/button'
+import { Button, ButtonLink } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
 import { UserAvatar } from '@/components/user-avatar'
 import { paths } from '@/config/paths'
 import { formatSlot, formatTime } from '@/utils/format'
 import { useContinuePayment } from '../hooks/use-continue-payment'
 import { usePaymentCountdown } from '../hooks/use-payment-countdown'
-import type { SidedBooking } from '../status'
+import { needsReview, type SidedBooking } from '../status'
 import { PaymentTimer } from './payment-timer'
-import { StatusBadge } from './status-badge'
+import { Badge, StatusBadge } from './status-badge'
 
 // One walk (Home's upcoming, history), worded from the caller's side of it. The row links to
-// the booking; an unpaid one of the caller's also gets a pay strip under it
-// (a button can't sit inside the link).
+// the booking; an unpaid one of the caller's also gets a pay strip under it,
+// and a finished one they haven't reviewed a review strip (a button can't sit
+// inside the link).
 export function BookingCard({ booking }: { booking: SidedBooking }) {
   const { dog, owner, walker } = booking
   const live = booking.status === 'in_progress'
   const unpaid = booking.side === 'pet-owner' && booking.status === 'awaiting_payment'
+  const unreviewed = needsReview(booking)
 
   const title =
     booking.side === 'pet-owner'
@@ -41,6 +43,7 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
           <p className="line-clamp-2 leading-snug font-bold">{title}</p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <StatusBadge status={booking.status} side={booking.side} />
+            {unreviewed && <Badge tone="warning">Needs review</Badge>}
             <p className="text-helper text-text-muted">{when}</p>
           </div>
         </div>
@@ -48,6 +51,7 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
       </Link>
 
       {unpaid && <PayStrip bookingId={booking.id} deadline={booking.payment_deadline_at} />}
+      {unreviewed && <ReviewStrip booking={booking} />}
     </div>
   )
 }
@@ -80,6 +84,24 @@ function PayStrip({ bookingId, deadline }: { bookingId: number; deadline: string
         </Button>
       </div>
       {payment.error && <FormAlert message={payment.error} />}
+    </div>
+  )
+}
+
+// Who to rate and a Review button, for a finished walk the caller hasn't
+// reviewed. The owner rates the walker; the walker rates the owner and the dog.
+function ReviewStrip({ booking }: { booking: SidedBooking }) {
+  const prompt =
+    booking.side === 'pet-owner'
+      ? `How was the walk with ${booking.walker.name}?`
+      : `Rate ${booking.owner.name} and ${booking.dog.name}`
+
+  return (
+    <div className="mx-4 mb-4 flex items-center justify-between gap-2 rounded-2xl bg-apricot-soft p-2 pl-3">
+      <p className="min-w-0 text-helper font-bold text-link">{prompt}</p>
+      <ButtonLink to={paths.bookingReview(booking.id)} size="sm" className="shrink-0">
+        Review
+      </ButtonLink>
     </div>
   )
 }

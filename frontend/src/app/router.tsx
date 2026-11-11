@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import { createBrowserRouter } from 'react-router'
-import { AppShell } from '@/components/layouts/app-shell'
 import { paths } from '@/config/paths'
+import { SignedInShell } from './shell'
 
 // Every route module default-exports its page; lazy() keeps each page in its
 // own chunk.
@@ -13,7 +13,7 @@ export const router = createBrowserRouter([
   { path: paths.login, lazy: page(() => import('./routes/auth/login')) },
   { path: paths.register, lazy: page(() => import('./routes/auth/register')) },
   {
-    Component: AppShell,
+    Component: SignedInShell,
     children: [
       { path: paths.home, lazy: page(() => import('./routes/home')) },
       { path: paths.history, lazy: page(() => import('./routes/history')) },
@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
       { path: '/dogs/:id/edit', lazy: page(() => import('./routes/dogs/edit')) },
       { path: '/bookings/:id', lazy: page(() => import('./routes/bookings/detail')) },
       { path: '/bookings/:id/payment', lazy: page(() => import('./routes/bookings/payment-return')) },
+      { path: '/bookings/:id/review', lazy: page(() => import('./routes/bookings/review')) },
       { path: paths.bookSchedule, lazy: page(() => import('./routes/book/schedule')) },
       { path: '/book/walkers', lazy: page(() => import('./routes/book/walkers')) },
       { path: '/book/walkers/:id', lazy: page(() => import('./routes/book/walker')) },

@@ -29,7 +29,10 @@ export const paths = {
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.
   bookingPayment: (id: number) => `/bookings/${id}/payment`,
-  // Every booking from both sides, ongoing and past (nav tab, Home's See all).
+  // Post-walk review of a completed booking, from the caller's side of it.
+  bookingReview: (id: number) => `/bookings/${id}/review`,
+  // Every booking from both sides, ongoing and past (nav tab, Home's See all);
+  // walks waiting on the caller's review are listed first.
   history: '/history',
   // The walker earnings ledger (Home's Earnings tile).
   earnings: '/earnings',

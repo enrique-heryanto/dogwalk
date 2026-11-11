@@ -237,6 +237,31 @@ export type Review = {
   created_at: string
 }
 
+// POST /bookings/:id/reviews: what the caller just wrote. reviewee_role
+// "walker" means the owner wrote it; dog_review is the walker's review of the
+// dog, null for the owner.
+export type SubmittedReview = {
+  review: {
+    id: number
+    booking_id: number
+    reviewer_id: number
+    reviewee_id: number
+    reviewee_role: BookingSide
+    rating: number
+    comment: string | null
+    created_at: string
+  }
+  dog_review: {
+    id: number
+    booking_id: number
+    reviewer_id: number
+    dog_id: number
+    rating: number
+    comment: string | null
+    created_at: string
+  } | null
+}
+
 // Every review someone has in one role, not just the current page.
 // average_rating is null when review_count is 0.
 export type ReviewSummary = { average_rating: number | null; review_count: number }

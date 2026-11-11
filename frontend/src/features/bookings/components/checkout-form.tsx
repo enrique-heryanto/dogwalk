@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { FormAlert } from '@/components/ui/form-alert'
 import { TextAreaField } from '@/components/ui/textarea-field'
 import { paths } from '@/config/paths'
+import { ApiError } from '@/lib/api-client'
 import { useFieldErrors } from '@/lib/form-errors'
 import { formatRupiah } from '@/utils/format'
 import { type CreateBookingBody, useCreateBooking } from '../api'
@@ -35,6 +36,9 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   const navigate = useNavigate()
   // Set once the browser is leaving for the checkout, so the button stays busy.
   const [redirecting, setRedirecting] = useState(false)
+  // The last failure was pending_review: the alert links to History, where
+  // the walks to review are listed first.
+  const [reviewsDue, setReviewsDue] = useState(false)
 
   const form = useForm({
     resolver: zodResolver(checkoutSchema),
@@ -50,6 +54,7 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   }
 
   const onSubmit = handleSubmit(async ({ instructions }: CheckoutValues) => {
+    setReviewsDue(false)
     try {
       const { checkout_url, booking: created } = await create.trigger({
         ...booking,
@@ -62,6 +67,7 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
       }
     } catch (error) {
       if (handleServerError(error)) return
+      setReviewsDue(error instanceof ApiError && error.code === 'pending_review')
       setError('root.server', { message: createBookingErrorMessage(error, dogName) })
     }
   })
@@ -84,7 +90,16 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
       />
 
       {formState.errors.root?.server?.message && (
-        <FormAlert message={formState.errors.root.server.message} />
+        <FormAlert
+          message={formState.errors.root.server.message}
+          action={
+            reviewsDue && (
+              <Link to={paths.history} className="font-bold underline underline-offset-2">
+                Go to reviews
+              </Link>
+            )
+          }
+        />
       )}
 
       <div className="flex flex-col gap-2">

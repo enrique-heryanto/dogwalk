@@ -5,19 +5,23 @@ import { formatMonth } from '@/utils/format'
 import type { SidedBooking } from '../status'
 import { BookingCard } from './booking-card'
 
-// Every walk the caller is part of, from both sides: what's still going on
-// (live, booked, waiting on the walker or on payment) and, under it, past
-// walks by month, latest first (see bookingHistory).
+// Every walk the caller is part of, from both sides: finished walks still
+// waiting on their review first (only while there are any), then what's still
+// going on (live, booked, waiting on the walker or on payment) and past walks
+// by month, latest first (see bookingHistory).
 //
-// Phones and md: one column. lg: ongoing left, past right.
+// Phones and md: one column. lg: to review across the top, then ongoing left,
+// past right.
 export function BookingHistory({
+  toReview,
   ongoing,
   past,
 }: {
+  toReview: SidedBooking[]
   ongoing: SidedBooking[]
   past: SidedBooking[]
 }) {
-  if (ongoing.length === 0 && past.length === 0) {
+  if (toReview.length === 0 && ongoing.length === 0 && past.length === 0) {
     return (
       <div className="flex flex-col items-center gap-4 rounded-3xl border-2 border-dashed border-line p-8 text-center">
         <div>
@@ -34,27 +38,40 @@ export function BookingHistory({
   }
 
   return (
-    <div className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
-      <Section id="ongoing" title="Ongoing" count={ongoing.length}>
-        {ongoing.length === 0 ? (
-          <Empty>Nothing on right now.</Empty>
-        ) : (
-          <CardList bookings={ongoing} />
-        )}
-      </Section>
+    <div className="flex flex-col gap-8">
+      {toReview.length > 0 && (
+        <Section
+          id="to-review"
+          title="To review"
+          count={toReview.length}
+          description="Reviews are required: you can't book or accept another walk until these are done."
+        >
+          <CardList bookings={toReview} grid />
+        </Section>
+      )}
 
-      <Section id="past" title="Past" count={past.length}>
-        {past.length === 0 ? (
-          <Empty>Finished walks will show up here.</Empty>
-        ) : (
-          byMonth(past).map(([label, bookings]) => (
-            <div key={label} className="flex flex-col gap-3">
-              <h3 className="text-sm font-bold text-text-muted">{label}</h3>
-              <CardList bookings={bookings} />
-            </div>
-          ))
-        )}
-      </Section>
+      <div className="flex flex-col gap-8 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        <Section id="ongoing" title="Ongoing" count={ongoing.length}>
+          {ongoing.length === 0 ? (
+            <Empty>Nothing on right now.</Empty>
+          ) : (
+            <CardList bookings={ongoing} />
+          )}
+        </Section>
+
+        <Section id="past" title="Past" count={past.length}>
+          {past.length === 0 ? (
+            <Empty>Finished walks will show up here.</Empty>
+          ) : (
+            byMonth(past).map(([label, bookings]) => (
+              <div key={label} className="flex flex-col gap-3">
+                <h3 className="text-sm font-bold text-text-muted">{label}</h3>
+                <CardList bookings={bookings} />
+              </div>
+            ))
+          )}
+        </Section>
+      </div>
     </div>
   )
 }
@@ -76,27 +93,33 @@ function Section({
   id,
   title,
   count,
+  description,
   children,
 }: {
   id: string
   title: string
   count: number
+  description?: string
   children: ReactNode
 }) {
   return (
     <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-3">
-      <h2 id={`${id}-heading`} className="flex items-baseline gap-2 font-display text-lg font-extrabold">
-        {title}
-        {count > 0 && <span className="text-helper font-bold text-text-muted">{count}</span>}
-      </h2>
+      <div className="flex flex-col gap-1">
+        <h2 id={`${id}-heading`} className="flex items-baseline gap-2 font-display text-lg font-extrabold">
+          {title}
+          {count > 0 && <span className="text-helper font-bold text-text-muted">{count}</span>}
+        </h2>
+        {description && <p className="text-helper text-text-muted">{description}</p>}
+      </div>
       {children}
     </section>
   )
 }
 
-function CardList({ bookings }: { bookings: SidedBooking[] }) {
+// grid: two columns from lg, for a list spanning the page's full width.
+function CardList({ bookings, grid = false }: { bookings: SidedBooking[]; grid?: boolean }) {
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className={`flex flex-col gap-3 ${grid ? 'lg:grid lg:grid-cols-2 lg:items-start' : ''}`}>
       {bookings.map((b) => (
         <li key={b.id}>
           <BookingCard booking={b} />

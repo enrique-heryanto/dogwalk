@@ -4,12 +4,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
 import { useBookings } from '@/features/bookings/api'
 import { BookingHistory } from '@/features/bookings/components/booking-history'
-import { bookingHistory, type SidedBooking } from '@/features/bookings/status'
+import { bookingHistory } from '@/features/bookings/status'
 import { useMe } from '@/features/profile/api'
 import { isUnauthenticated } from '@/lib/api-client'
 
 // `/history`, the nav's History tab and Home's "See all": every booking the
-// caller is part of, as owner or as walker, ongoing ones first. Which side
+// caller is part of, as owner or as walker: unreviewed ones first, then ongoing. Which side
 // each is on comes from their id (/me), so the page waits for both.
 // GET /bookings returns them all (no pagination).
 export default function HistoryRoute() {
@@ -20,7 +20,7 @@ export default function HistoryRoute() {
     return <Navigate to={paths.login} replace />
   }
 
-  const history: QueryLike<{ ongoing: SidedBooking[]; past: SidedBooking[] }> = {
+  const history: QueryLike<ReturnType<typeof bookingHistory>> = {
     data: bookings.data && me.data ? bookingHistory(bookings.data, me.data.id) : undefined,
     error: bookings.error ?? me.error,
     isLoading: bookings.isLoading || me.isLoading,
@@ -46,7 +46,7 @@ export default function HistoryRoute() {
           </div>
         }
       >
-        {(data) => <BookingHistory ongoing={data.ongoing} past={data.past} />}
+        {(data) => <BookingHistory {...data} />}
       </QueryState>
     </div>
   )

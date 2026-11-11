@@ -18,7 +18,7 @@ export function createBookingErrorMessage(error: unknown, dogName: string) {
     case 'invalid_schedule':
       return 'That time can no longer be booked. Go back and pick another time.'
     case 'pending_review':
-      return 'Review your last walk before booking another one.'
+      return 'Review your finished walks before booking another one.'
     case 'dog_already_booked':
       return `${dogName} already has a walk around that time.`
     case 'walker_unavailable':

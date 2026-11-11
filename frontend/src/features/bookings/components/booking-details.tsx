@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
+import { ButtonLink } from '@/components/ui/button'
 import { UserAvatar } from '@/components/user-avatar'
+import { paths } from '@/config/paths'
 import type { BookingListItem, BookingSide } from '@/types/api'
-import { assetUrl, formatRupiah, formatSlot, formatTime } from '@/utils/format'
+import { assetUrl, formatDate, formatRupiah, formatSlot, formatTime } from '@/utils/format'
 import { canCancel } from '../cancel'
 import { walkedMinutes } from '../end-walk'
-import { sideOf } from '../status'
+import { needsReview, sideOf } from '../status'
 import { CancelBooking } from './cancel-booking'
 import { EndWalk } from './end-walk'
 import { PaymentDue } from './payment-due'
@@ -25,7 +27,8 @@ export type PaymentAction = {
 // once confirmed, the owner sees the start code and the walker gets Start walk;
 // in progress, both sides see its progress and the walker gets End walk. A confirmed walk the walker
 // hasn't started in time is flagged late (is_late) for both sides. A finished walk shows both sides its
-// summary: the walker's end photo, how long it ran, any early end, and a late walk's refund. Until
+// summary: the walker's end photo, how long it ran, any early end, and a late walk's refund, plus a
+// Leave a review card until the caller's side has reviewed it. Until
 // the walk starts, either side can cancel it from a card at the bottom.
 export function BookingDetails({
   booking,
@@ -128,6 +131,7 @@ export function BookingDetails({
         )}
       </section>
 
+      {needsReview({ ...booking, side }) && <ReviewDue booking={booking} isOwner={isOwner} />}
       {booking.status === 'completed' && <WalkSummary booking={booking} isOwner={isOwner} />}
 
       <Card title="When & where">
@@ -168,6 +172,26 @@ export function BookingDetails({
   )
 }
 
+// A finished walk the caller hasn't reviewed: who they're rating and the way
+// to the review page. Required before their next booking (owner) or accept
+// (walker).
+function ReviewDue({ booking, isOwner }: { booking: BookingListItem; isOwner: boolean }) {
+  const who = isOwner ? booking.walker.name : `${booking.owner.name} and ${booking.dog.name}`
+
+  return (
+    <section className="flex flex-col gap-3 rounded-3xl bg-apricot-soft p-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-display text-lg font-extrabold">Leave a review</h2>
+        <p className="text-helper text-text-muted">
+          How did it go with {who}? You can&apos;t {isOwner ? 'book' : 'accept'} another walk until
+          you&apos;ve reviewed this one.
+        </p>
+      </div>
+      <ButtonLink to={paths.bookingReview(booking.id)}>Review this walk</ButtonLink>
+    </section>
+  )
+}
+
 // How a finished walk went: the photo the walker took at the end, how long it
 // ran against the plan, and, if it ended early, the walker's reason. A walk
 // the walker never ended was ended automatically: it has no photo, and its
@@ -177,6 +201,7 @@ function WalkSummary({ booking, isOwner }: { booking: BookingListItem; isOwner: 
   const autoEnded = booking.ended_by === 'system'
   // Completed walks always have ended_at, which walkedMinutes measures to.
   const minutes = booking.ended_at ? walkedMinutes(booking, Date.parse(booking.ended_at)) : 0
+  const reviewedAt = isOwner ? booking.owner_reviewed_at : booking.walker_reviewed_at
 
   return (
     <Card title="Walk summary">
@@ -218,6 +243,9 @@ function WalkSummary({ booking, isOwner }: { booking: BookingListItem; isOwner: 
               : `${formatRupiah(booking.refund_amount)} of your earning went back to ${booking.owner.name}.`}
           </p>
         </div>
+      )}
+      {reviewedAt && (
+        <p className="text-helper text-text-muted">You reviewed this walk on {formatDate(reviewedAt)}.</p>
       )}
     </Card>
   )
