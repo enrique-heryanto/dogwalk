@@ -1,0 +1,8 @@
+# .env is deliberately NOT ignored: the build needs it.
+.git
+node_modules
+dist
+dist-ssr
+*.log
+Dockerfile
+.dockerignore

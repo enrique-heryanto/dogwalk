@@ -296,10 +296,25 @@ psql "$DATABASE_URL" -f migrations/000002_create_dogs_table.up.sql
 psql "$DATABASE_URL" -f migrations/000003_create_bookings_table.up.sql
 psql "$DATABASE_URL" -f migrations/000004_create_payments_table.up.sql
 
-npx emulate --service stripe --port 4000 --seed dev/emulate.config.yaml   # Stripe emulator
 go run ./cmd/api
 go run ./cmd/worker
 ```
+
+### Docker (dev)
+
+`dogwalk/compose.yaml` runs the whole stack: Postgres+PostGIS, migrations, `api`, `worker`, the Stripe emulator, the frontend (static files on nginx), and a `gateway` nginx in front. The gateway (`dogwalk/gateway/nginx.conf`) is the one origin the browser uses. It sends `/api`, `/uploads` and `/ws` to `api` and everything else to `frontend`:
+
+```
+cd dogwalk
+cp frontend/.env.example frontend/.env        # baked into the frontend build
+docker compose up --build                     # http://localhost:5173
+docker compose --profile seed run --rm seed   # DESTRUCTIVE: truncates, then seeds (password123)
+docker compose down -v                        # also wipes the DB and uploads volumes
+```
+
+- Backend env is set in `compose.yaml` (`x-backend-env`), not read from `backend/.env`.
+- Host ports default to 5173 (gateway) / 8080 / 4000 / 5432. Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT` (e.g. when the non-Docker stack is running).
+- The emulator seed for Docker is `dogwalk/stripe-emulator/emulate.config.yaml`. Its webhook targets `http://api:8080`.
 
 ## Payments
 
@@ -311,7 +326,7 @@ back to the frontend as proof of payment.
 
 - **Locally** the provider is [Vercel Labs `emulate`](https://github.com/vercel-labs/emulate):
   a stateful Stripe fake with a hosted checkout page that delivers signed webhooks to the
-  URL in `dev/emulate.config.yaml`. To pay without a browser,
+  API. To pay without a browser,
   `curl -X POST <checkout_url>/complete`. It has no refunds API, hence
   `STRIPE_SIMULATE_REFUNDS=true`. Pass `--port 4000`: it otherwise honors `PORT`.
 - **Real Stripe test mode**: unset `STRIPE_API_BASE`, set a `sk_test_` key, create a
