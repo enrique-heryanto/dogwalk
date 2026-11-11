@@ -76,7 +76,9 @@
 // under 80% of duration_minutes comes back ended_early (derived, not stored),
 // and needs the reason (early_end_reason_required otherwise). A full-length
 // walk needs none, and one sent is dropped.
-// Not built yet: GET /api/v1/history.
+// There's no separate history route: GET /api/v1/bookings already returns
+// every booking from both sides (unpaginated), which the frontend's /history
+// page sorts. Add one only if that list needs paging.
 //
 // Files: model.go, repository.go, service.go, cancellation.go (the ST05
 // policy), late.go and timeouts.go (the ST08 policy), handler.go, dto.go,

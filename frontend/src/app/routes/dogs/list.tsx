@@ -10,7 +10,7 @@ import { DogCard } from '@/features/dogs/components/dog-card'
 import { isUnauthenticated } from '@/lib/api-client'
 
 // The caller's dogs. Adding and editing a dog are their own pages
-// (paths.dogNew, paths.dog), not built yet.
+// (paths.dogNew, paths.dogEdit).
 export default function DogListRoute() {
   const dogs = useDogs()
 
