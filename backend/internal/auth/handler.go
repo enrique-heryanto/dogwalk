@@ -27,6 +27,7 @@ func NewHandler(service AuthService, jwtTTL time.Duration) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/auth/login", h.Login)
 	rg.POST("/auth/register", h.Register)
+	rg.POST("/auth/logout", h.Logout)
 }
 
 func (h *Handler) Login(c *gin.Context) {
@@ -69,4 +70,13 @@ func (h *Handler) Register(c *gin.Context) {
 
 	middleware.SetAuthCookie(c, token, h.jwtTTL)
 	httpx.Created(c, AuthResponse{ID: u.ID, Email: u.Email})
+}
+
+// Logout expires the auth cookie; the HttpOnly cookie can't be cleared from
+// JS. It's a public route, so a caller whose token already expired can still
+// clear it, and logging out twice is harmless. The JWT itself stays valid
+// until it expires (stateless, no denylist).
+func (h *Handler) Logout(c *gin.Context) {
+	middleware.ClearAuthCookie(c)
+	httpx.NoContent(c)
 }
