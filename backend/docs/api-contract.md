@@ -1295,9 +1295,17 @@ as `refund_amount`.
 ### GET `/earnings`
 
 The caller's walker earnings ledger: one entry per booking that paid them,
-newest first, and the total. Any account can call it; one that never walked
-gets an empty list. It's a ledger, not a payout — the money stays with the
-platform until payouts exist. Amounts are whole rupiah.
+newest first (`id` desc), a page at a time, plus totals over the whole ledger.
+Any account can call it; one that never walked gets an empty list. It's a
+ledger, not a payout — the money stays with the platform until payouts exist.
+Amounts are whole rupiah.
+
+**Query**
+
+| Param | Rules |
+|---|---|
+| `limit` | optional, 1–50; omitted or `0` means 20 |
+| `before` | optional, the previous page's `next_cursor` |
 
 **200 OK**
 
@@ -1305,6 +1313,7 @@ platform until payouts exist. Amounts are whole rupiah.
 {
   "data": {
     "total_amount": 36000,
+    "earning_count": 1,
     "platform_fee_percent": 10,
     "late_penalty_percent": 20,
     "earnings": [
@@ -1322,13 +1331,16 @@ platform until payouts exist. Amounts are whole rupiah.
         "amount": 36000,
         "created_at": "2026-10-14T08:05:00Z"
       }
-    ]
+    ],
+    "next_cursor": null
   }
 }
 ```
 
 | Field | Notes |
 |---|---|
+| `total_amount`, `earning_count` | the sum of `amount` and the number of entries over the **whole** ledger, the same on every page |
+| `next_cursor` | `null` on the last page; otherwise pass it as `before` to get the next page |
 | `kind` | `walk` (a completed walk, early or auto-ended included), `late_cancellation` (the owner cancelled inside the 50% window), `owner_no_show` (the owner never handed over the dog after the walker reported them missing) |
 | `gross_amount` | what the platform kept for the booking: the price, or the price minus the owner's refund |
 | `fee_amount` | the platform's fee, `platform_fee_percent` of gross, rounded down |
@@ -1341,7 +1353,9 @@ nothing, so no entry is created.
 
 | Status | `code` | When |
 |---|---|---|
+| 400 | `malformed_request` | Non-integer `limit`/`before` |
 | 401 | `unauthenticated` | |
+| 422 | `validation_failed` | `limit` out of range, `before` ≤ 0 |
 | 500 | `earnings_read_failed` | |
 
 ---
@@ -1566,7 +1580,7 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 | `code` | Status | Endpoints |
 |---|---|---|
-| `malformed_request` | 400 | Any JSON or multipart body route, review and past bookings list query, walker search |
+| `malformed_request` | 400 | Any JSON or multipart body route, review, past bookings and earnings list query, walker search |
 | `webhook_too_large` | 400 | Webhook |
 | `malformed_webhook` | 400 | Webhook |
 | `invalid_signature` | 400 | Webhook |

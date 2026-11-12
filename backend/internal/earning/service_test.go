@@ -12,7 +12,11 @@ func (f *fakeRepo) Create(_ context.Context, n NewEarning) error {
 	return nil
 }
 
-func (f *fakeRepo) ListByWalker(context.Context, int64) ([]ListedEarning, error) { return nil, nil }
+func (f *fakeRepo) Totals(context.Context, int64) (Totals, error) { return Totals{}, nil }
+
+func (f *fakeRepo) ListByWalker(context.Context, int64, int64, int) ([]ListedEarning, error) {
+	return nil, nil
+}
 
 func TestRecordWalk(t *testing.T) {
 	tests := []struct {

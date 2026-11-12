@@ -39,9 +39,17 @@ type ListedEarning struct {
 	OwnerName   string    `db:"owner_name"`
 }
 
-// Summary is a walker's whole ledger: every earning, newest first, and their
-// total.
-type Summary struct {
-	Total    int64
-	Earnings []ListedEarning
+// Totals is over a walker's whole ledger, not one page: what they earned in
+// all, in whole rupiah, and from how many earnings.
+type Totals struct {
+	Total int64 `db:"total"`
+	Count int   `db:"count"`
+}
+
+// Page is one page of a walker's earnings, newest first, plus the totals
+// over all of them. NextCursor is nil on the last page.
+type Page struct {
+	Totals
+	Earnings   []ListedEarning
+	NextCursor *int64
 }

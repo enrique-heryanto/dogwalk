@@ -10,7 +10,7 @@ import (
 )
 
 type EarningService interface {
-	Summary(ctx context.Context, walkerID int64) (Summary, error)
+	List(ctx context.Context, params ListParams) (Page, error)
 }
 
 type Handler struct {
@@ -34,11 +34,17 @@ func (h *Handler) List(c *gin.Context) {
 		return
 	}
 
-	summary, err := h.service.Summary(c.Request.Context(), userID)
+	var q ListEarningsQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(q, err))
+		return
+	}
+
+	page, err := h.service.List(c.Request.Context(), ListParams{WalkerID: userID, Before: q.Before, Limit: q.Limit})
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 
-	httpx.OK(c, newEarningsResponse(summary))
+	httpx.OK(c, newEarningsResponse(page))
 }

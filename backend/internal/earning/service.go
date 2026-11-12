@@ -3,8 +3,10 @@ package earning
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"dogwalk/pkg/apperr"
+	"dogwalk/pkg/pagination"
 )
 
 // platformFeePercent is the platform's cut of everything a walker earns.
@@ -19,7 +21,8 @@ const latePenaltyPercent = 20
 
 type Repository interface {
 	Create(ctx context.Context, n NewEarning) error
-	ListByWalker(ctx context.Context, walkerID int64) ([]ListedEarning, error)
+	Totals(ctx context.Context, walkerID int64) (Totals, error)
+	ListByWalker(ctx context.Context, walkerID, before int64, limit int) ([]ListedEarning, error)
 }
 
 type Service struct {
@@ -96,16 +99,33 @@ func latePenalty(net int64) int64 {
 	return net * latePenaltyPercent / 100
 }
 
-// Summary is the walker's whole ledger and its total.
-func (s *Service) Summary(ctx context.Context, walkerID int64) (Summary, error) {
-	earnings, err := s.repo.ListByWalker(ctx, walkerID)
+// ListParams is one page of a walker's earnings. Before is the previous
+// page's NextCursor; 0 starts from the newest. Limit 0 means
+// pagination.DefaultLimit.
+type ListParams struct {
+	WalkerID int64
+	Before   int64
+	Limit    int
+}
+
+// List is one page of the walker's ledger, newest first, with the totals
+// over all of it.
+func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
+	totals, err := s.repo.Totals(ctx, p.WalkerID)
 	if err != nil {
-		return Summary{}, apperr.Internal("earnings_read_failed", "could not load your earnings", err)
+		return Page{}, errReadFailed(err)
 	}
 
-	var total int64
-	for _, e := range earnings {
-		total += e.Amount
+	before := p.Before
+	if before == 0 {
+		before = math.MaxInt64
 	}
-	return Summary{Total: total, Earnings: earnings}, nil
+	limit := pagination.Limit(p.Limit)
+	earnings, err := s.repo.ListByWalker(ctx, p.WalkerID, before, limit+1)
+	if err != nil {
+		return Page{}, errReadFailed(err)
+	}
+
+	earnings, next := pagination.Trim(earnings, limit, func(e ListedEarning) int64 { return e.ID })
+	return Page{Totals: totals, Earnings: earnings, NextCursor: next}, nil
 }

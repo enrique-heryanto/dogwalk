@@ -259,4 +259,4 @@ CREATE TABLE walker_earnings (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE INDEX walker_earnings_walker_idx ON walker_earnings (walker_id, created_at DESC);
+CREATE INDEX walker_earnings_walker_idx ON walker_earnings (walker_id, id DESC) INCLUDE (amount);
