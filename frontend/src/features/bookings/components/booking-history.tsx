@@ -53,7 +53,7 @@ export function BookingHistory({
           count={toReview.length}
           description="Reviews are required: you can't book or accept another walk until these are done."
         >
-          <CardList bookings={toReview} grid />
+          <CardList bookings={toReview} grid label="Walks to review" />
         </Section>
       )}
 
@@ -62,7 +62,7 @@ export function BookingHistory({
           {ongoing.length === 0 ? (
             <Empty>Nothing on right now.</Empty>
           ) : (
-            <CardList bookings={ongoing} />
+            <CardList bookings={ongoing} label="Ongoing walks" />
           )}
         </Section>
 
@@ -130,8 +130,18 @@ function Section({
 }
 
 // grid: two columns from lg, for a list spanning the page's full width.
-function CardList({ bookings, grid = false }: { bookings: SidedBooking[]; grid?: boolean }) {
-  return (
+// label: an unpaged (active) list, capped in height and scrolled inside.
+// shortcut: renders every card, virtualize (e.g. TanStack Virtual) if active lists get long.
+function CardList({
+  bookings,
+  grid = false,
+  label,
+}: {
+  bookings: SidedBooking[]
+  grid?: boolean
+  label?: string
+}) {
+  const list = (
     <ul className={`flex flex-col gap-3 ${grid ? 'lg:grid lg:grid-cols-2 lg:items-start' : ''}`}>
       {bookings.map((b) => (
         <li key={b.id}>
@@ -139,6 +149,20 @@ function CardList({ bookings, grid = false }: { bookings: SidedBooking[]; grid?:
         </li>
       ))}
     </ul>
+  )
+  if (!label) return list
+
+  // Focusable so keyboard users can scroll it; -m-2 p-2 keeps card shadows
+  // and focus outlines from being clipped.
+  return (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+      className="-m-2 max-h-[32rem] overflow-y-auto overscroll-contain rounded-3xl p-2 focus-visible:shadow-focus focus-visible:outline-none"
+    >
+      {list}
+    </div>
   )
 }
 
