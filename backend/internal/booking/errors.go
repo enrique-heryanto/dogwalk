@@ -17,12 +17,6 @@ func errBookingNotFound() *apperr.Error {
 	return apperr.NotFound("booking_not_found", "booking not found")
 }
 
-// errInvalidCursor is a before param that isn't a next_cursor this API
-// handed out.
-func errInvalidCursor() *apperr.Error {
-	return apperr.Malformed("invalid_cursor", "the cursor is not valid")
-}
-
 func errWalkerNotFound() *apperr.Error {
 	return apperr.NotFound("walker_not_found", "walker not found")
 }

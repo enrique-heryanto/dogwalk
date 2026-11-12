@@ -17,6 +17,7 @@ import (
 	"dogwalk/pkg/clock"
 	"dogwalk/pkg/geo"
 	"dogwalk/pkg/imageupload"
+	"dogwalk/pkg/pagination"
 	"dogwalk/pkg/rupiah"
 	"dogwalk/pkg/schedule"
 )
@@ -91,7 +92,7 @@ type Repository interface {
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
 	ListActive(ctx context.Context, userID int64) ([]ListedBooking, error)
-	ListPast(ctx context.Context, userID int64, before *Cursor, limit int) ([]ListedBooking, error)
+	ListPast(ctx context.Context, userID int64, before *pagination.TimeID, limit int) ([]ListedBooking, error)
 	UpdateState(ctx context.Context, b Booking) (time.Time, error)
 	ListLapsedUnpaid(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
 	ListLapsedPending(ctx context.Context, cutoff time.Time, limit int) ([]int64, error)
@@ -896,51 +897,34 @@ func (s *Service) ListActive(ctx context.Context, userID int64) ([]ListedBooking
 	return bookings, nil
 }
 
-// defaultPageSize applies when a past bookings request doesn't ask for one.
-const defaultPageSize = 20
-
 // ListPastParams is one page of the caller's past bookings. Before is the
 // previous page's NextCursor; nil starts from the latest walk. Limit 0
-// means defaultPageSize.
+// means pagination.DefaultLimit.
 type ListPastParams struct {
 	UserID int64
-	Before *Cursor
+	Before *pagination.TimeID
 	Limit  int
 }
 
 // Page is one page of past bookings. NextCursor is nil on the last page.
 type Page struct {
 	Bookings   []ListedBooking
-	NextCursor *Cursor
+	NextCursor *pagination.TimeID
 }
 
 // ListPast is one page of the caller's bookings that are no longer active
 // (see ListActive), from both sides, latest walk first.
 func (s *Service) ListPast(ctx context.Context, p ListPastParams) (Page, error) {
-	limit := p.Limit
-	if limit == 0 {
-		limit = defaultPageSize
-	}
-
-	// One extra row only signals that another page exists.
+	limit := pagination.Limit(p.Limit)
 	bookings, err := s.repo.ListPast(ctx, p.UserID, p.Before, limit+1)
 	if err != nil {
 		return Page{}, apperr.Internal("booking_list_failed", "could not load bookings", err)
 	}
 
-	return newPage(bookings, limit), nil
-}
-
-// newPage trims rows fetched with one extra past limit; the next page
-// starts after the last kept row.
-func newPage(rows []ListedBooking, limit int) Page {
-	page := Page{Bookings: rows}
-	if len(rows) > limit {
-		page.Bookings = rows[:limit]
-		last := page.Bookings[limit-1]
-		page.NextCursor = &Cursor{ScheduledAt: last.ScheduledAt, ID: last.ID}
-	}
-	return page
+	bookings, next := pagination.Trim(bookings, limit, func(b ListedBooking) pagination.TimeID {
+		return pagination.TimeID{At: b.ScheduledAt, ID: b.ID}
+	})
+	return Page{Bookings: bookings, NextCursor: next}, nil
 }
 
 // ExpireUnpaid ends up to expireBatchSize bookings whose payment window and

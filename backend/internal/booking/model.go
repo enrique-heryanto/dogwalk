@@ -107,13 +107,6 @@ type ListedBooking struct {
 	Dog    DogSummary    `db:"dog"`
 }
 
-// Cursor is a position in the past bookings list (latest walk first): the
-// last row of a page. The id breaks ties between walks at the same time.
-type Cursor struct {
-	ScheduledAt time.Time
-	ID          int64
-}
-
 type NewBooking struct {
 	Code              string
 	OwnerID           int64

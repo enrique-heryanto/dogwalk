@@ -1,11 +1,9 @@
 package booking
 
 import (
-	"encoding/base64"
-	"errors"
-	"strconv"
-	"strings"
 	"time"
+
+	"dogwalk/pkg/pagination"
 )
 
 // uploadURLPrefix must match the static mount in internal/app.
@@ -253,45 +251,10 @@ type BookingPageResponse struct {
 }
 
 func newBookingPageResponse(p Page, userID int64) BookingPageResponse {
-	res := BookingPageResponse{Bookings: newBookingListResponse(p.Bookings, userID)}
-	if p.NextCursor != nil {
-		next := encodeCursor(*p.NextCursor)
-		res.NextCursor = &next
+	return BookingPageResponse{
+		Bookings:   newBookingListResponse(p.Bookings, userID),
+		NextCursor: pagination.EncodeNext(p.NextCursor),
 	}
-	return res
-}
-
-// encodeCursor makes the opaque next_cursor: "<scheduled_at>|<id>" in
-// URL-safe base64, so it can go into a query string as is. Nanosecond
-// precision, so it compares exactly against the stored timestamp.
-func encodeCursor(c Cursor) string {
-	raw := c.ScheduledAt.UTC().Format(time.RFC3339Nano) + "|" + strconv.FormatInt(c.ID, 10)
-	return base64.RawURLEncoding.EncodeToString([]byte(raw))
-}
-
-// decodeCursor reverses encodeCursor, rejecting anything it couldn't have
-// made.
-func decodeCursor(s string) (Cursor, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return Cursor{}, err
-	}
-	at, id, ok := strings.Cut(string(raw), "|")
-	if !ok {
-		return Cursor{}, errors.New("cursor has no separator")
-	}
-	scheduledAt, err := time.Parse(time.RFC3339Nano, at)
-	if err != nil {
-		return Cursor{}, err
-	}
-	n, err := strconv.ParseInt(id, 10, 64)
-	if err != nil {
-		return Cursor{}, err
-	}
-	if n <= 0 {
-		return Cursor{}, errors.New("cursor id must be positive")
-	}
-	return Cursor{ScheduledAt: scheduledAt, ID: n}, nil
 }
 
 // newBookingListItemResponse maps one booking, with its owner, walker and

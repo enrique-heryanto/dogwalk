@@ -12,6 +12,7 @@ import (
 	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/httpx"
 	"dogwalk/pkg/imageupload"
+	"dogwalk/pkg/pagination"
 )
 
 // maxPhotoBytes caps POST /bookings/:id/end's whole multipart body (photo
@@ -131,17 +132,13 @@ func (h *Handler) ListPast(c *gin.Context) {
 		return
 	}
 
-	params := ListPastParams{UserID: userID, Limit: q.Limit}
-	if q.Before != "" {
-		before, err := decodeCursor(q.Before)
-		if err != nil {
-			httpx.Error(c, errInvalidCursor())
-			return
-		}
-		params.Before = &before
+	before, err := pagination.Decode(q.Before)
+	if err != nil {
+		httpx.Error(c, err)
+		return
 	}
 
-	page, err := h.service.ListPast(c.Request.Context(), params)
+	page, err := h.service.ListPast(c.Request.Context(), ListPastParams{UserID: userID, Before: before, Limit: q.Limit})
 	if err != nil {
 		httpx.Error(c, err)
 		return

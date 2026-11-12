@@ -5,10 +5,9 @@ import (
 	"errors"
 	"math"
 	"strings"
-)
 
-// defaultPageSize applies when a list request doesn't ask for a page size.
-const defaultPageSize = 20
+	"dogwalk/pkg/pagination"
+)
 
 type Repository interface {
 	LockBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
@@ -51,7 +50,7 @@ type CreateResult struct {
 
 // ListParams is one page of reviews about SubjectID (a user or a dog).
 // Before is the previous page's NextCursor; 0 starts from the newest. Limit
-// 0 means defaultPageSize.
+// 0 means pagination.DefaultLimit.
 type ListParams struct {
 	SubjectID int64
 	Before    int64
@@ -180,7 +179,8 @@ func (s *Service) List(ctx context.Context, p ListUserParams) (Page[ListedReview
 		return Page[ListedReview]{}, errListFailed(err)
 	}
 
-	return newPage(summary, reviews, limit, func(r ListedReview) int64 { return r.ID }), nil
+	reviews, next := pagination.Trim(reviews, limit, func(r ListedReview) int64 { return r.ID })
+	return Page[ListedReview]{Summary: summary, Reviews: reviews, NextCursor: next}, nil
 }
 
 // ListDog is one page of a dog's reviews, for the walker weighing an
@@ -200,31 +200,18 @@ func (s *Service) ListDog(ctx context.Context, p ListParams) (Page[ListedDogRevi
 		return Page[ListedDogReview]{}, errListFailed(err)
 	}
 
-	return newPage(summary, reviews, limit, func(r ListedDogReview) int64 { return r.ID }), nil
+	reviews, next := pagination.Trim(reviews, limit, func(r ListedDogReview) int64 { return r.ID })
+	return Page[ListedDogReview]{Summary: summary, Reviews: reviews, NextCursor: next}, nil
 }
 
-// pageBounds fills in the defaults for an unset cursor and page size.
+// pageBounds fills in the defaults for an unset cursor (from the newest)
+// and page size. Reviews page by id alone: they're listed in insert order.
 func pageBounds(p ListParams) (int64, int) {
-	before, limit := p.Before, p.Limit
+	before := p.Before
 	if before == 0 {
 		before = math.MaxInt64
 	}
-	if limit == 0 {
-		limit = defaultPageSize
-	}
-	return before, limit
-}
-
-// newPage trims rows fetched with one extra past limit: the extra row only
-// signals that another page exists, whose cursor is the last kept row's id.
-func newPage[T any](summary Summary, rows []T, limit int, id func(T) int64) Page[T] {
-	page := Page[T]{Summary: summary, Reviews: rows}
-	if len(rows) > limit {
-		page.Reviews = rows[:limit]
-		next := id(page.Reviews[limit-1])
-		page.NextCursor = &next
-	}
-	return page
+	return before, pagination.Limit(p.Limit)
 }
 
 // normalizeComment trims a comment, treating a blank one as none.

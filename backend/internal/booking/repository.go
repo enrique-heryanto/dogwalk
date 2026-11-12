@@ -9,6 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"dogwalk/internal/platform/postgres"
+	"dogwalk/pkg/pagination"
 )
 
 var (
@@ -307,12 +308,12 @@ func (r *sqlxRepository) ListActive(ctx context.Context, userID int64) ([]Listed
 // scheduled_at DESC, id DESC) index and stops after limit rows; an OR of
 // the two would fetch every match and sort. UNION ALL can't duplicate a
 // row: nobody can book themselves.
-func (r *sqlxRepository) ListPast(ctx context.Context, userID int64, before *Cursor, limit int) ([]ListedBooking, error) {
+func (r *sqlxRepository) ListPast(ctx context.Context, userID int64, before *pagination.TimeID, limit int) ([]ListedBooking, error) {
 	args := []any{userID, limit}
 	after := ""
 	if before != nil {
 		after = ` AND (scheduled_at, id) < ($3, $4)`
-		args = append(args, before.ScheduledAt, before.ID)
+		args = append(args, before.At, before.ID)
 	}
 	const order = ` ORDER BY scheduled_at DESC, id DESC LIMIT $2`
 	branch := func(p Party) string {
