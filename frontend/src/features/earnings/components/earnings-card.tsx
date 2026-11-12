@@ -7,7 +7,7 @@ import { formatRupiah } from '@/utils/format'
 // Dashboard tile for walkers: everything earned so far, after the platform
 // fee, linking to the full ledger.
 export function EarningsCard({ earnings }: { earnings: Earnings }) {
-  const count = earnings.earnings.length
+  const count = earnings.earning_count
 
   return (
     <Link

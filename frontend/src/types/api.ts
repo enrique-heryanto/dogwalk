@@ -315,10 +315,15 @@ export type Earning = {
   created_at: string
 }
 
+// GET /earnings: one page of the ledger, newest first. total_amount and
+// earning_count cover the whole ledger, the same on every page. Pass
+// next_cursor as ?before= for the next page; it's null on the last one.
 export type Earnings = {
   total_amount: number
+  earning_count: number
   // The rates new earnings are charged; each entry carries its actual fee and penalty.
   platform_fee_percent: number
   late_penalty_percent: number
   earnings: Earning[]
+  next_cursor: number | null
 }
