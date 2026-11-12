@@ -1,0 +1,33 @@
+info:
+  name: List Past Bookings
+  type: http
+  seq: 8
+
+http:
+  url: "{{base_url}}/api/v1/bookings/past?limit=20"
+  method: GET
+
+docs: |
+  # List Past Bookings
+
+  Every booking that isn't in List Bookings (finished and reviewed by the
+  caller, cancelled, declined, expired), both sides, latest walk first
+  (`scheduled_at` desc, then `id` desc). Same visibility as List Bookings.
+
+  Paging: `limit` 1-50 (default 20). For the next page pass the previous
+  `next_cursor` as `?before=` untouched - it's opaque; `null` on the last page.
+
+  ## Success `200`
+  ```json
+  {
+    "data": {
+      "bookings": [ ...bookings ],
+      "next_cursor": "MjAyNi0xMS0xMFQxMDowMDowMFp8NDI"
+    }
+  }
+  ```
+  Items are the same shape as Get Booking; `bookings` is `[]` when empty.
+
+  ## Errors
+  - `400 invalid_cursor` (a `before` this API didn't hand out)
+  - `422 validation_failed`, `400 malformed_request`, `401 unauthenticated`

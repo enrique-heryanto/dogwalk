@@ -10,9 +10,11 @@ http:
 docs: |
   # List Bookings
 
-  Newest first, in every status. Owners get every booking they made. Walkers
-  get bookings sent to them **that were paid** - an unpaid booking never
-  appears for the walker, even after it's cancelled or expires.
+  Active bookings only, unordered and unpaged: not finished yet
+  (`awaiting_payment`, `pending`, `confirmed`, `in_progress`), or `completed`
+  but not yet reviewed from the caller's side. Everything else is List Past
+  Bookings. Owners get the bookings they made. Walkers get bookings sent to
+  them **that were paid** - an unpaid booking never appears for the walker.
 
   `start_code` is only ever filled in for the owner; the walker always gets
   `null` (they prove they have the dog by entering the code, ST06).

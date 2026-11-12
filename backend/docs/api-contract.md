@@ -34,6 +34,7 @@ decided by the booking's `owner_id` / `walker_id`, and anyone else gets
 | GET | `/walkers` | cookie | 200 |
 | POST | `/bookings` | cookie | 201 |
 | GET | `/bookings` | cookie | 200 |
+| GET | `/bookings/past` | cookie | 200 |
 | GET | `/bookings/:id` | cookie | 200 |
 | POST | `/bookings/:id/pay` | cookie | 200 |
 | POST | `/bookings/:id/cancel` | cookie | 200 |
@@ -878,7 +879,7 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 - As **walker**, the caller sees only bookings sent to them **that have been
   paid** (`paid_at` not null). An unpaid/expired-unpaid booking is invisible
   to the walker and returns `404 booking_not_found`.
-- `GET /bookings` and `GET /bookings/:id` show both sides. Pay only finds
+- `GET /bookings`, `GET /bookings/past` and `GET /bookings/:id` show both sides. Pay only finds
   bookings where the caller is the owner; accept, reject, start, owner-missing
   and end only those where they're the (paid) walker; cancel works for either
   side. Anything else is `404 booking_not_found`.
@@ -1024,12 +1025,19 @@ After paying, the provider redirects to
 
 ### GET `/bookings`
 
-Every booking the caller is part of, from both sides in one list: all the
-ones they made as owner, plus the paid ones sent to them as walker (visibility
-rules above). The caller's role plays no part. Tell the sides apart by
-comparing `owner_id` / `walker_id` with the caller's id (`GET /me`). Ordered
-newest first (`requested_at` desc, then `id` desc). No pagination or filters
-yet.
+The caller's **active** bookings, from both sides in one list: the ones they
+made as owner, plus the paid ones sent to them as walker (visibility rules
+above). Active means either:
+
+- not finished yet: `awaiting_payment`, `pending`, `confirmed`, `in_progress`; or
+- `completed` but not yet reviewed **from the caller's side** of it
+  (`owner_reviewed_at` / `walker_reviewed_at` is `null`).
+
+Everything else is in [`GET /bookings/past`](#get-bookingspast). There are only
+ever a few active bookings (the review gate blocks new ones while reviews are
+due), so the list isn't paged. It's unordered; clients sort per section. The
+caller's role plays no part. Tell the sides apart by comparing `owner_id` /
+`walker_id` with the caller's id (`GET /me`).
 
 **200 OK** → `{ "data": [<Booking list item>, ...] }` (`[]` when empty)
 
@@ -1054,6 +1062,40 @@ on list items and `GET /bookings/:id`, not on the action responses.
 | Status | `code` | When |
 |---|---|---|
 | 401 | `unauthenticated` | |
+| 500 | `booking_list_failed` | |
+
+### GET `/bookings/past`
+
+The caller's bookings that aren't [active](#get-bookings), from both sides,
+latest walk first (`scheduled_at` desc, then `id` desc), a page at a time.
+
+**Query**
+
+| Param | Rules |
+|---|---|
+| `limit` | optional, 1–50; omitted or `0` means 20 |
+| `before` | optional, the previous page's `next_cursor`, passed back untouched |
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "bookings": [<Booking list item>, ...],
+    "next_cursor": "MjAyNi0xMS0xMFQxMDowMDowMFp8NDI"
+  }
+}
+```
+
+`bookings` is `[]` when empty. `next_cursor` is `null` on the last page.
+Otherwise it's an opaque, URL-safe string: don't parse it or build one.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_cursor` | `before` isn't a `next_cursor` this API returned |
+| 400 | `malformed_request` | Non-integer `limit` |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | `limit` out of range |
 | 500 | `booking_list_failed` | |
 
 ### GET `/bookings/:id`
@@ -1524,11 +1566,12 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 | `code` | Status | Endpoints |
 |---|---|---|
-| `malformed_request` | 400 | Any JSON or multipart body route, review list query, walker search |
+| `malformed_request` | 400 | Any JSON or multipart body route, review and past bookings list query, walker search |
 | `webhook_too_large` | 400 | Webhook |
 | `malformed_webhook` | 400 | Webhook |
 | `invalid_signature` | 400 | Webhook |
 | `unauthenticated` | 401 | Every authenticated route |
+| `invalid_cursor` | 400 | Past bookings list |
 | `invalid_credentials` | 401 | Login |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |

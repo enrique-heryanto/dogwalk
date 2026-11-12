@@ -249,34 +249,81 @@ func (r *sqlxRepository) getOne(ctx context.Context, query string, args ...any) 
 }
 
 // listedQuery selects the bookings matching where, each with its owner,
-// walker and dog. They're selected in a subquery, so bookingColumns and where
-// stay unqualified, then the owner, walker and dog are joined onto each. The
-// dog join keeps deleted dogs: their bookings are still history.
+// walker and dog (see listedFrom).
 func listedQuery(where string) string {
+	return listedFrom(`SELECT ` + bookingColumns + ` FROM bookings WHERE ` + where)
+}
+
+// listedFrom joins the owner, walker and dog onto the bookings source
+// selects. The source is a subquery, so bookingColumns and its filters stay
+// unqualified. The dog join keeps deleted dogs: their bookings are still
+// history.
+func listedFrom(source string) string {
 	return `
 		SELECT b.*,
 		       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
 		       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
 		       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
-		FROM (
-			SELECT ` + bookingColumns + ` FROM bookings
-			WHERE ` + where + `
-		) AS b
+		FROM (` + source + `) AS b
 		JOIN users AS o ON o.id = b.owner_id
 		JOIN users AS w ON w.id = b.walker_id
 		JOIN dogs AS d ON d.id = b.dog_id
 	`
 }
 
-// List returns the caller's bookings from both sides: every one they made,
-// plus the paid ones sent to them as walker (the same visibility partyFilter
-// applies per side), newest first.
-func (r *sqlxRepository) List(ctx context.Context, userID int64) ([]ListedBooking, error) {
-	query := listedQuery(`(`+partyFilter(PartyOwner, "1")+`) OR (`+partyFilter(PartyWalker, "1")+`)`) +
-		`ORDER BY b.requested_at DESC, b.id DESC`
+// activeFilter matches the bookings still needing the caller on side p: not
+// finished yet, or completed but not yet reviewed from that side. There are
+// only ever a few (the review gate blocks new ones while reviews are due),
+// so ListActive returns them all; everything else is ListPast's.
+func activeFilter(p Party) string {
+	reviewed := "owner_reviewed_at"
+	if p == PartyWalker {
+		reviewed = "walker_reviewed_at"
+	}
+	return `status IN ('` + StatusAwaitingPayment + `', '` + StatusPending + `', '` + StatusConfirmed + `', '` +
+		StatusInProgress + `') OR (status = '` + StatusCompleted + `' AND ` + reviewed + ` IS NULL)`
+}
+
+// ListActive returns the caller's active bookings (activeFilter) from both
+// sides: the ones they made, plus the paid ones sent to them as walker (the
+// same visibility partyFilter applies per side). Unordered: the client
+// sorts them per section.
+func (r *sqlxRepository) ListActive(ctx context.Context, userID int64) ([]ListedBooking, error) {
+	query := listedQuery(
+		`(` + partyFilter(PartyOwner, "1") + ` AND (` + activeFilter(PartyOwner) + `)) OR ` +
+			`(` + partyFilter(PartyWalker, "1") + ` AND (` + activeFilter(PartyWalker) + `))`)
 
 	var bookings []ListedBooking
 	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, userID); err != nil {
+		return nil, err
+	}
+
+	return bookings, nil
+}
+
+// ListPast returns up to limit of the caller's bookings that aren't active,
+// from both sides, latest walk first, starting after before (nil: from the
+// latest). Each side is its own branch so it walks its (side_id,
+// scheduled_at DESC, id DESC) index and stops after limit rows; an OR of
+// the two would fetch every match and sort. UNION ALL can't duplicate a
+// row: nobody can book themselves.
+func (r *sqlxRepository) ListPast(ctx context.Context, userID int64, before *Cursor, limit int) ([]ListedBooking, error) {
+	args := []any{userID, limit}
+	after := ""
+	if before != nil {
+		after = ` AND (scheduled_at, id) < ($3, $4)`
+		args = append(args, before.ScheduledAt, before.ID)
+	}
+	const order = ` ORDER BY scheduled_at DESC, id DESC LIMIT $2`
+	branch := func(p Party) string {
+		return `(SELECT ` + bookingColumns + ` FROM bookings WHERE ` + partyFilter(p, "1") +
+			` AND NOT (` + activeFilter(p) + `)` + after + order + `)`
+	}
+	query := listedFrom(branch(PartyOwner)+` UNION ALL `+branch(PartyWalker)) +
+		`ORDER BY b.scheduled_at DESC, b.id DESC LIMIT $2`
+
+	var bookings []ListedBooking
+	if err := sqlx.SelectContext(ctx, r.ext(ctx), &bookings, query, args...); err != nil {
 		return nil, err
 	}
 

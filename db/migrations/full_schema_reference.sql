@@ -155,9 +155,9 @@ CREATE INDEX bookings_walker_active_idx ON bookings (walker_id, scheduled_at)
 CREATE INDEX bookings_dog_active_idx ON bookings (dog_id, scheduled_at)
     WHERE status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress');
 
--- Booking lists (owner: everything they booked, walker: what was sent to them), newest first.
-CREATE INDEX bookings_owner_idx ON bookings (owner_id, requested_at DESC);
-CREATE INDEX bookings_walker_idx ON bookings (walker_id, requested_at DESC);
+-- Booking lists (owner: everything they booked, walker: what was sent to them), latest walk first.
+CREATE INDEX bookings_owner_idx ON bookings (owner_id, scheduled_at DESC, id DESC);
+CREATE INDEX bookings_walker_idx ON bookings (walker_id, scheduled_at DESC, id DESC);
 
 -- Expiry sweeps.
 CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)

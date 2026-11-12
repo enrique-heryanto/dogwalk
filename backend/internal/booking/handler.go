@@ -29,7 +29,8 @@ type BookingService interface {
 	End(ctx context.Context, params EndParams) (Booking, error)
 	Cancel(ctx context.Context, params CancelParams) (Booking, error)
 	Get(ctx context.Context, userID, bookingID int64) (ListedBooking, error)
-	List(ctx context.Context, userID int64) ([]ListedBooking, error)
+	ListActive(ctx context.Context, userID int64) ([]ListedBooking, error)
+	ListPast(ctx context.Context, params ListPastParams) (Page, error)
 }
 
 type Handler struct {
@@ -48,6 +49,7 @@ func NewHandler(service BookingService) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings", h.Create)
 	rg.GET("/bookings", h.List)
+	rg.GET("/bookings/past", h.ListPast)
 	rg.GET("/bookings/:id", h.Get)
 	rg.POST("/bookings/:id/pay", h.Pay)
 	rg.POST("/bookings/:id/cancel", h.Cancel)
@@ -101,16 +103,51 @@ func (h *Handler) List(c *gin.Context) {
 		return
 	}
 
-	// Both sides at once, never filtered by role: any account can be owner on
-	// one booking and walker on another. Clients tell them apart by owner_id
-	// and walker_id.
-	bookings, err := h.service.List(c.Request.Context(), userID)
+	// Only the active ones (see Service.ListActive), unpaged; the rest are
+	// GET /bookings/past. Both sides at once, never filtered by role: any
+	// account can be owner on one booking and walker on another. Clients tell
+	// them apart by owner_id and walker_id.
+	bookings, err := h.service.ListActive(c.Request.Context(), userID)
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
 
 	httpx.OK(c, newBookingListResponse(bookings, userID))
+}
+
+// ListPast pages the caller's finished bookings, latest walk first. before
+// is the previous page's next_cursor, passed back untouched.
+func (h *Handler) ListPast(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	var q ListPastBookingsQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(q, err))
+		return
+	}
+
+	params := ListPastParams{UserID: userID, Limit: q.Limit}
+	if q.Before != "" {
+		before, err := decodeCursor(q.Before)
+		if err != nil {
+			httpx.Error(c, errInvalidCursor())
+			return
+		}
+		params.Before = &before
+	}
+
+	page, err := h.service.ListPast(c.Request.Context(), params)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newBookingPageResponse(page, userID))
 }
 
 func (h *Handler) Get(c *gin.Context) {
