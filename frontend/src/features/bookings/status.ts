@@ -66,20 +66,19 @@ export const needsReview = (b: SidedBooking) =>
 export const toReviewCount = (bookings: BookingListItem[], userId: number) =>
   bookings.filter((b) => needsReview({ ...b, side: sideOf(b, userId) })).length
 
-// Every booking from both sides, split for the history page: to review
-// (finished but unreviewed, oldest walk first, so they're cleared in order),
-// ongoing (live first, then soonest) and past (finished, cancelled, declined,
-// expired; latest walk first). A walk waiting on a review is only in toReview,
-// and moves to past once reviewed.
-export function bookingHistory(bookings: BookingListItem[], userId: number) {
-  const sided = bookings.map((b): SidedBooking => ({ ...b, side: sideOf(b, userId) }))
+// The history page's sections, from both sides. active (GET /bookings) splits
+// into to review (finished but unreviewed, oldest walk first, so they're
+// cleared in order) and ongoing (live first, then soonest). past is the loaded
+// GET /bookings/past pages (finished, cancelled, declined, expired; already
+// latest walk first). A walk waiting on a review is only in toReview, and
+// moves to past once reviewed.
+export function bookingHistory(active: BookingListItem[], past: BookingListItem[], userId: number) {
+  const sided = active.map((b): SidedBooking => ({ ...b, side: sideOf(b, userId) }))
   const byWalk = (a: SidedBooking, b: SidedBooking) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at)
   return {
     toReview: sided.filter(needsReview).sort(byWalk),
     ongoing: sided.filter((b) => ongoingStatuses.includes(b.status)).sort(liveThenSoonest),
-    past: sided
-      .filter((b) => !ongoingStatuses.includes(b.status) && !needsReview(b))
-      .sort((a, b) => byWalk(b, a)),
+    past: past.map((b): SidedBooking => ({ ...b, side: sideOf(b, userId) })),
   }
 }
 

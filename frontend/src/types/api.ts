@@ -164,11 +164,19 @@ export type DogSummary = {
   avatar_url: string | null
 }
 
-// GET /bookings items: the booking plus who and what it's for.
+// GET /bookings and GET /bookings/past items: the booking plus who and
+// what it's for.
 export type BookingListItem = Booking & {
   owner: PersonSummary
   walker: PersonSummary
   dog: DogSummary
+}
+
+// GET /bookings/past: one page, latest walk first. Pass next_cursor (opaque)
+// as ?before= for the next page; it's null on the last one.
+export type BookingPage = {
+  bookings: BookingListItem[]
+  next_cursor: string | null
 }
 
 // POST /bookings, POST /bookings/:id/pay. checkout_url is null only when

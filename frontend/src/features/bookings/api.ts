@@ -1,12 +1,26 @@
 import useSWR, { useSWRConfig } from 'swr'
+import useSWRInfinite from 'swr/infinite'
 import useSWRMutation from 'swr/mutation'
 import { ApiError, api } from '@/lib/api-client'
-import type { Booking, BookingListItem, Checkout } from '@/types/api'
+import type { Booking, BookingListItem, BookingPage, Checkout } from '@/types/api'
 
-// Every booking the caller is part of, as owner or as walker, newest first.
-// Which side each one is on comes from its owner_id/walker_id (see status.ts).
+// The caller's active bookings, as owner or as walker: not finished yet
+// (including unpaid), or finished but not yet reviewed by them. Unordered and
+// unpaged; finished ones are usePastBookings. Which side each one is on comes
+// from its owner_id/walker_id (see status.ts).
 export function useBookings() {
   return useSWR<BookingListItem[]>('/bookings')
+}
+
+// Everything that isn't in useBookings, latest walk first, a page (20) at a
+// time: setSize(size + 1) loads the next one. The cursor is opaque and
+// URL-safe, so it goes into the query string as is.
+export function usePastBookings() {
+  return useSWRInfinite<BookingPage>((index, previous: BookingPage | null) => {
+    if (index === 0) return '/bookings/past'
+    if (previous?.next_cursor == null) return null
+    return `/bookings/past?before=${previous.next_cursor}`
+  })
 }
 
 const PAYMENT_POLL_MS = 2_000

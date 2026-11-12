@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ButtonLink } from '@/components/ui/button'
+import { Button, ButtonLink } from '@/components/ui/button'
 import { paths } from '@/config/paths'
 import { formatMonth } from '@/utils/format'
 import type { SidedBooking } from '../status'
@@ -8,7 +8,8 @@ import { BookingCard } from './booking-card'
 // Every walk the caller is part of, from both sides: finished walks still
 // waiting on their review first (only while there are any), then what's still
 // going on (live, booked, waiting on the walker or on payment) and past walks
-// by month, latest first (see bookingHistory).
+// by month, latest first (see bookingHistory). Past is paged: "Show more"
+// loads the next page while hasMore.
 //
 // Phones and md: one column. lg: to review across the top, then ongoing left,
 // past right.
@@ -16,10 +17,16 @@ export function BookingHistory({
   toReview,
   ongoing,
   past,
+  hasMore,
+  loadingMore,
+  onMore,
 }: {
   toReview: SidedBooking[]
   ongoing: SidedBooking[]
   past: SidedBooking[]
+  hasMore: boolean
+  loadingMore: boolean
+  onMore: () => void
 }) {
   if (toReview.length === 0 && ongoing.length === 0 && past.length === 0) {
     return (
@@ -59,7 +66,8 @@ export function BookingHistory({
           )}
         </Section>
 
-        <Section id="past" title="Past" count={past.length}>
+        {/* No count: only the loaded pages are known. */}
+        <Section id="past" title="Past">
           {past.length === 0 ? (
             <Empty>Finished walks will show up here.</Empty>
           ) : (
@@ -69,6 +77,11 @@ export function BookingHistory({
                 <CardList bookings={bookings} />
               </div>
             ))
+          )}
+          {hasMore && (
+            <Button type="button" variant="secondary" loading={loadingMore} onClick={onMore}>
+              Show more walks
+            </Button>
           )}
         </Section>
       </div>
@@ -98,7 +111,7 @@ function Section({
 }: {
   id: string
   title: string
-  count: number
+  count?: number
   description?: string
   children: ReactNode
 }) {
@@ -107,7 +120,7 @@ function Section({
       <div className="flex flex-col gap-1">
         <h2 id={`${id}-heading`} className="flex items-baseline gap-2 font-display text-lg font-extrabold">
           {title}
-          {count > 0 && <span className="text-helper font-bold text-text-muted">{count}</span>}
+          {!!count && <span className="text-helper font-bold text-text-muted">{count}</span>}
         </h2>
         {description && <p className="text-helper text-text-muted">{description}</p>}
       </div>

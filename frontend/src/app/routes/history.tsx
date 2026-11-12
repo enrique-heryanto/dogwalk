@@ -2,30 +2,40 @@ import { Navigate } from 'react-router'
 import { type QueryLike, QueryState } from '@/components/query-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
-import { useBookings } from '@/features/bookings/api'
+import { useBookings, usePastBookings } from '@/features/bookings/api'
 import { BookingHistory } from '@/features/bookings/components/booking-history'
 import { bookingHistory } from '@/features/bookings/status'
 import { useMe } from '@/features/profile/api'
 import { isUnauthenticated } from '@/lib/api-client'
 
 // `/history`, the nav's History tab and Home's "See all": every booking the
-// caller is part of, as owner or as walker: unreviewed ones first, then ongoing. Which side
-// each is on comes from their id (/me), so the page waits for both.
-// GET /bookings returns them all (no pagination).
+// caller is part of, as owner or as walker: unreviewed ones first, then
+// ongoing, then past. Which side each is on comes from their id (/me), so the
+// page waits for all three queries. GET /bookings (active) comes whole; past
+// walks are paged (GET /bookings/past), loaded on "Show more".
 export default function HistoryRoute() {
   const bookings = useBookings()
+  const past = usePastBookings()
   const me = useMe()
 
-  if ([bookings, me].some((q) => isUnauthenticated(q.error))) {
+  if ([bookings, past, me].some((q) => isUnauthenticated(q.error))) {
     return <Navigate to={paths.login} replace />
   }
 
   const history: QueryLike<ReturnType<typeof bookingHistory>> = {
-    data: bookings.data && me.data ? bookingHistory(bookings.data, me.data.id) : undefined,
-    error: bookings.error ?? me.error,
-    isLoading: bookings.isLoading || me.isLoading,
-    isValidating: bookings.isValidating || me.isValidating,
-    mutate: () => Promise.all([bookings.mutate(), me.mutate()]),
+    data:
+      bookings.data && past.data && me.data
+        ? bookingHistory(bookings.data, past.data.flatMap((page) => page.bookings), me.data.id)
+        : undefined,
+    error: bookings.error ?? past.error ?? me.error,
+    isLoading: bookings.isLoading || past.isLoading || me.isLoading,
+    isValidating: bookings.isValidating || past.isValidating || me.isValidating,
+    mutate: () => Promise.all([bookings.mutate(), past.mutate(), me.mutate()]),
+  }
+  const morePast = {
+    hasMore: past.data?.at(-1)?.next_cursor != null,
+    loadingMore: past.size > (past.data?.length ?? 0),
+    onMore: () => void past.setSize(past.size + 1),
   }
 
   return (
@@ -46,7 +56,7 @@ export default function HistoryRoute() {
           </div>
         }
       >
-        {(data) => <BookingHistory {...data} />}
+        {(data) => <BookingHistory {...data} {...morePast} />}
       </QueryState>
     </div>
   )
