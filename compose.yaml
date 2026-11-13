@@ -1,8 +1,9 @@
 # Dev stack: docker compose up --build
-#   gateway   http://localhost:${FRONTEND_PORT:-80}  (nginx; /api, /uploads, /ws -> api, rest -> frontend)
+#   gateway   http://localhost:${FRONTEND_PORT:-80}  (nginx; /api, /uploads -> api, rest -> frontend)
 #   api       http://localhost:${API_PORT:-8080}
 #   stripe    http://localhost:${STRIPE_PORT:-4000}  (emulator; hosted checkout pages)
 #   db        localhost:${DB_PORT:-5433}
+#   redis     localhost:${REDIS_PORT:-6379}  (realtime events between api/worker processes)
 # Host ports are overridable, e.g. FRONTEND_PORT=5174 API_PORT=8081 docker compose up
 # Seed (DESTRUCTIVE, truncates everything): docker compose --profile seed run --rm seed
 
@@ -11,6 +12,7 @@ x-database-url: &database-url postgres://dogwalk:dogwalk@db:5432/dogwalk?sslmode
 x-backend-env: &backend-env
   PORT: "8080"
   DATABASE_URL: *database-url
+  REDIS_URL: redis://redis:6379/0
   JWT_SECRET: dev-only-change-me
   JWT_TTL: 24h
   UPLOAD_DIR: /app/uploads
@@ -36,6 +38,16 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dogwalk -d dogwalk"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -71,6 +83,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
       stripe:
         condition: service_started
     restart: unless-stopped
@@ -83,6 +97,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
       api:
         condition: service_started
     restart: unless-stopped

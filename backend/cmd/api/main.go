@@ -7,6 +7,7 @@ import (
 	"dogwalk/internal/app"
 	"dogwalk/internal/config"
 	"dogwalk/internal/platform/postgres"
+	"dogwalk/internal/platform/redis"
 	"dogwalk/internal/server"
 	"github.com/joho/godotenv"
 )
@@ -27,8 +28,16 @@ func main() {
 	}
 	defer db.Close()
 
+	rdb, err := redis.Connect(ctx, cfg.RedisURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer rdb.Close()
+
 	srv := server.New(cfg.CORSOrigins)
-	app.Wire(cfg, db, srv)
+	if err := app.Wire(ctx, cfg, db, rdb, srv); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := srv.Run(cfg.Addr()); err != nil {
 		log.Fatal(err)

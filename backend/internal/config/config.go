@@ -11,9 +11,11 @@ import (
 type Config struct {
 	Port        string
 	DatabaseURL string
-	JWTSecret   string
-	JWTTTL      time.Duration
-	UploadDir   string
+	// RedisURL carries realtime events between processes (internal/realtime).
+	RedisURL  string
+	JWTSecret string
+	JWTTTL    time.Duration
+	UploadDir string
 	// FrontendURL is where the payment provider sends the user back after
 	// checkout (success and cancel pages).
 	FrontendURL string
@@ -40,6 +42,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		Port:        getEnv("PORT", "8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		RedisURL:    os.Getenv("REDIS_URL"),
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 		UploadDir:   getEnv("UPLOAD_DIR", "./uploads"),
 		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
@@ -55,6 +58,9 @@ func Load() (Config, error) {
 
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+	if cfg.RedisURL == "" {
+		return Config{}, fmt.Errorf("REDIS_URL is required")
 	}
 	if cfg.JWTSecret == "" {
 		return Config{}, fmt.Errorf("JWT_SECRET is required")

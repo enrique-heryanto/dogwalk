@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	goredis "github.com/redis/go-redis/v9"
 
 	"dogwalk/internal/auth"
 	"dogwalk/internal/booking"
@@ -16,6 +18,7 @@ import (
 	"dogwalk/internal/payment"
 	"dogwalk/internal/platform/postgres"
 	"dogwalk/internal/platform/storage"
+	"dogwalk/internal/realtime"
 	"dogwalk/internal/review"
 	"dogwalk/internal/server"
 	"dogwalk/internal/user"
@@ -83,9 +86,15 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	}
 }
 
-// Wire builds the services and registers every HTTP route on srv.
-func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
+// Wire builds the services, starts the realtime broker (until ctx ends) and
+// registers every HTTP route on srv.
+func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Client, srv *server.Server) error {
 	s := WireServices(cfg, db)
+
+	broker := realtime.NewRedisBroker(rdb)
+	if err := broker.Start(ctx); err != nil {
+		return err
+	}
 
 	// Uploaded files are served straight off disk for now; swapping in a CDN
 	// later only changes the URL prefix the owning domain builds.
@@ -102,6 +111,8 @@ func Wire(cfg config.Config, db *sqlx.DB, srv *server.Server) {
 	earning.NewHandler(s.Earning).RegisterRoutes(authed)
 	review.NewHandler(s.Review).RegisterRoutes(authed)
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
+	realtime.NewHandler(broker).RegisterRoutes(authed)
+	return nil
 }
 
 // Jobs are the scheduled jobs cmd/worker runs.

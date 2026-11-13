@@ -1,19 +1,19 @@
 # dogwalk backend
 
-Go + Gin JSON API and WebSocket server for the Dog Walker app. Consumed by the React client.
+Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Consumed by the React client.
 
 ## Layout
 
 ```
-cmd/api          HTTP + WebSocket process
+cmd/api          HTTP process (REST + SSE)
 cmd/worker       scheduler process (deadline/expiry jobs)
 internal/config  env -> typed Config
-internal/app     composition root: wires repos -> services -> handlers, routes, WS handlers, jobs
-internal/server  gin.Engine, /api/v1, /ws, /healthz
+internal/app     composition root: wires repos -> services -> handlers, routes, realtime broker, jobs
+internal/server  gin.Engine, /api/v1, /healthz
 internal/middleware  JWT auth, CORS, request-id, recovery, logger
-internal/realtime    WebSocket hub + message envelope
+internal/realtime    SSE stream (GET /api/v1/events) + Redis pub/sub broker
 internal/worker      scheduler + job registry
-internal/platform    postgres (pgx pool, tx helper), storage (image files)
+internal/platform    postgres (pgx pool, tx helper), redis (client), storage (image files)
 internal/<domain>    one package per bounded context (see below)
 pkg/             reusable helpers with no dependency on internal/
 migrations/      SQL migrations (golang-migrate)
@@ -27,18 +27,18 @@ These are the two things that actually get run (`go run ./cmd/api`, `go run ./cm
 Both are thin: they do nothing except call, in order, `config.Load` -> `postgres.Connect` ->
 `app.Wire` (or `app.WireServices` + `app.Jobs`) -> start something.
 
-- `cmd/api` starts the Gin server and the WebSocket hub. It handles requests only — it
+- `cmd/api` starts the Gin server and the realtime broker. It handles requests only — it
   never runs the scheduled jobs (`internal/worker`), so you can run several copies of
   `cmd/api` behind a load balancer without a job firing twice.
 - `cmd/worker` builds the exact same domain services as `cmd/api` (via `app.WireServices`,
-  which skips HTTP handlers and the hub) and runs the jobs `app.Jobs` lists, on a timer
+  which skips HTTP handlers and the realtime broker) and runs the jobs `app.Jobs` lists, on a timer
   (`internal/worker`). Exactly one instance of this process should run. Today that's the
   two booking expiry jobs: unpaid bookings past their payment window (closes the checkout)
   and paid bookings the walker didn't answer in time (refunds).
 
 ### `internal/config`
 
-Reads environment variables (`PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_TTL`,
+Reads environment variables (`PORT`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `JWT_TTL`,
 `CORS_ORIGINS`, `UPLOAD_DIR`, `FRONTEND_URL`, `STRIPE_*`) into one typed `Config` struct, failing fast if something
 required is missing. Nothing outside `cmd/` and `internal/app` is allowed to call
 `os.Getenv` directly — every other package receives config values as arguments instead
@@ -52,8 +52,8 @@ pass each service into its handler, and satisfy the small interfaces that one do
 declares and another domain implements (for example `booking` declares a
 `PaymentProcessor` interface; `app` passes it `payment.Service`, which happens to
 implement that interface). It also registers each domain's routes on the Gin group
-built by `internal/server`, registers WebSocket message handlers on the hub built by
-`internal/realtime`, and registers jobs from `internal/worker`.
+built by `internal/server` (the realtime SSE stream included, after starting its Redis
+broker), and registers jobs from `internal/worker`.
 
 Because domains only ever see interfaces (never each other's concrete types), no
 domain package imports another domain package. `internal/app` is the only place that
@@ -63,7 +63,7 @@ knows the whole graph.
 
 Owns the `gin.Engine` itself: installs the global middleware from
 `internal/middleware`, creates the `/api/v1` router group that every domain attaches
-its routes to, and mounts `GET /ws` (realtime hub) and `GET /healthz`. It contains no
+its routes to (including the realtime SSE stream), and mounts `GET /healthz`. It contains no
 business logic and imports no domain package — it just provides the group that
 `internal/app` hands to each domain's `RegisterRoutes`.
 
@@ -86,13 +86,28 @@ force.
 
 ### `internal/realtime`
 
-The WebSocket hub, used by `chat` and `notification` to push messages to connected
-clients. It tracks every open connection per user (so a user with several browser
-tabs gets every push), and dispatches inbound messages (`chat.send`, `chat.read`,
-`ping`) to handler functions that domains register with `Hub.Handle`. Domains never
-import the concrete `Hub` type — they depend on a small `Publisher` interface
-(`Publish(ctx, userID, type, payload)`), which the hub implements and `internal/app`
-injects into them.
+Server → client push over Server-Sent Events, used by `chat` (and later
+`notification`). Clients send over plain REST; nothing comes in on the stream.
+
+- `GET /api/v1/events` (cookie auth, like every route) is **one stream per user**
+  carrying every event type, written as `event: <type>` + `data: <json>`. A 25s
+  `: ping` comment keeps idle proxies from cutting it.
+- `hub` holds this process's open connections (several per user, one per tab) and
+  fans events out without blocking: a connection that falls 16 events behind is
+  closed, and the browser reconnects.
+- `RedisBroker` publishes to one Redis channel that every API process subscribes to,
+  so an event reaches the user wherever their connection lives. Redis is required.
+- No replay: on every (re)connect the client revalidates its data over REST.
+
+Domains never import realtime. They declare their own `Publisher` interface
+(`Publish(ctx, userID, type, data)`), which `RedisBroker` satisfies and `internal/app`
+injects, and they decide the recipients (chat: the booking's owner and walker).
+Replacing Redis (an in-memory broker, NATS, …) means a new struct with the same
+`Publish`/`Subscribe` that reuses `hub`; the SSE handler only depends on `Subscriber`.
+
+### `internal/platform/redis`
+
+`Connect` parses `REDIS_URL` and pings, so a bad URL or a down Redis fails startup.
 
 ### `internal/worker`
 
@@ -302,7 +317,7 @@ go run ./cmd/worker
 
 ### Docker (dev)
 
-`dogwalk/compose.yaml` runs the whole stack: Postgres+PostGIS, migrations, `api`, `worker`, the Stripe emulator, the frontend (static files on nginx), and a `gateway` nginx in front. The gateway (`dogwalk/gateway/nginx.conf`) is the one origin the browser uses. It sends `/api`, `/uploads` and `/ws` to `api` and everything else to `frontend`:
+`dogwalk/compose.yaml` runs the whole stack: Postgres+PostGIS, migrations, `api`, `worker`, the Stripe emulator, the frontend (static files on nginx), and a `gateway` nginx in front. The gateway (`dogwalk/gateway/nginx.conf`) is the one origin the browser uses. It sends `/api` and `/uploads` to `api` and everything else to `frontend`:
 
 ```
 cd dogwalk
