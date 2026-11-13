@@ -3,6 +3,7 @@ import { paths } from '@/config/paths'
 import { useBookings } from '@/features/bookings/api'
 import { toReviewCount } from '@/features/bookings/status'
 import { useMe } from '@/features/profile/api'
+import { RealtimeProvider } from './realtime-provider'
 
 // The signed-in layout: AppShell plus what its nav counts, which AppShell
 // (shared code) can't fetch itself. The History tab shows how many finished
@@ -14,13 +15,15 @@ export function SignedInShell() {
   const toReview = bookings.data && me.data ? toReviewCount(bookings.data, me.data.id) : 0
 
   return (
-    <AppShell
-      badges={{
-        [paths.history]: {
-          count: toReview,
-          label: `${toReview} ${toReview === 1 ? 'walk' : 'walks'} to review`,
-        },
-      }}
-    />
+    <RealtimeProvider>
+      <AppShell
+        badges={{
+          [paths.history]: {
+            count: toReview,
+            label: `${toReview} ${toReview === 1 ? 'walk' : 'walks'} to review`,
+          },
+        }}
+      />
+    </RealtimeProvider>
   )
 }
