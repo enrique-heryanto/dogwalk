@@ -1,0 +1,140 @@
+package chat
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"strings"
+	"time"
+
+	"dogwalk/pkg/clock"
+	"dogwalk/pkg/imageupload"
+)
+
+const (
+	// photoDir is the sub-directory of UPLOAD_DIR chat photos go to.
+	photoDir = "chat-photos"
+	// photoFormField is the multipart field a photo arrives in; upload error
+	// codes are prefixed with it (photo_too_large, ...).
+	photoFormField = "photo"
+	// eventMessage is the realtime event a sent message is pushed as.
+	eventMessage = "chat.message"
+)
+
+type Repository interface {
+	GetBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
+	Create(ctx context.Context, n NewMessage) (Message, error)
+}
+
+// PhotoStore keeps chat photos (internal/platform/storage).
+type PhotoStore interface {
+	Save(ctx context.Context, relPath string, r io.Reader) error
+	Delete(ctx context.Context, relPath string) error
+}
+
+// Publisher pushes an event to one user's open streams (internal/realtime).
+type Publisher interface {
+	Publish(ctx context.Context, userID int64, typ string, data any) error
+}
+
+// SendParams is one message from SenderID in BookingID's thread: text,
+// a photo, or both. Photo is nil when none was sent.
+type SendParams struct {
+	BookingID int64
+	SenderID  int64
+	Body      *string
+	Photo     io.Reader
+}
+
+type Service struct {
+	repo      Repository
+	photos    PhotoStore
+	publisher Publisher
+	clock     clock.Clock
+}
+
+func NewService(repo Repository, photos PhotoStore, publisher Publisher, clock clock.Clock) *Service {
+	return &Service{repo: repo, photos: photos, publisher: publisher, clock: clock}
+}
+
+// Send posts a message to a booking's chat (ST09, ST10) and pushes it to
+// both parties. The photo is checked first and written only once the chat
+// is known to be open, so a refused send never leaves a file behind.
+func (s *Service) Send(ctx context.Context, p SendParams) (Message, error) {
+	var body *string
+	if p.Body != nil {
+		if trimmed := strings.TrimSpace(*p.Body); trimmed != "" {
+			body = &trimmed
+		}
+	}
+	if body == nil && p.Photo == nil {
+		return Message{}, errMessageEmpty()
+	}
+
+	var relPath string
+	var photo io.Reader
+	if p.Photo != nil {
+		var err error
+		if relPath, photo, err = imageupload.Prepare(p.Photo, photoDir); err != nil {
+			return Message{}, imageupload.ResolveError(photoFormField, err)
+		}
+	}
+
+	b, err := s.repo.GetBooking(ctx, p.BookingID, p.SenderID)
+	if err != nil {
+		if errors.Is(err, ErrBookingNotFound) {
+			return Message{}, errBookingNotFound()
+		}
+		return Message{}, errSendFailed(err)
+	}
+	if !chatOpen(b, s.clock.Now()) {
+		return Message{}, errChatClosed()
+	}
+
+	n := NewMessage{BookingID: b.ID, SenderID: p.SenderID, Body: body}
+	if photo != nil {
+		if err := s.photos.Save(ctx, relPath, photo); err != nil {
+			return Message{}, imageupload.ResolveError(photoFormField, err)
+		}
+		n.ImagePath = &relPath
+	}
+
+	m, err := s.repo.Create(ctx, n)
+	if err != nil {
+		if n.ImagePath != nil {
+			if delErr := s.photos.Delete(ctx, relPath); delErr != nil {
+				log.Printf("chat photo cleanup failed for %q: %v", relPath, delErr)
+			}
+		}
+		return Message{}, errSendFailed(err)
+	}
+
+	// The sender gets it too, for their other open tabs. The message is
+	// saved, so a failed push is only logged: clients catch up on refetch.
+	data := newMessageResponse(m)
+	for _, userID := range []int64{b.OwnerID, b.WalkerID} {
+		if err := s.publisher.Publish(ctx, userID, eventMessage, data); err != nil {
+			log.Printf("chat: push message %d to user %d failed: %v", m.ID, userID, err)
+		}
+	}
+
+	return m, nil
+}
+
+// chatOpen reports whether b's chat still takes messages at now: while the
+// booking is live, and for chatOpenAfter once the walk ended or a paid
+// booking was cancelled. An unpaid booking was never visible to the walker,
+// so it has no chat.
+func chatOpen(b Booking, now time.Time) bool {
+	switch b.Status {
+	case statusPending, statusConfirmed, statusInProgress:
+		return true
+	case statusCompleted:
+		return b.EndedAt != nil && now.Before(b.EndedAt.Add(chatOpenAfter))
+	case statusCancelled:
+		return b.PaidAt != nil && b.CancelledAt != nil && now.Before(b.CancelledAt.Add(chatOpenAfter))
+	default:
+		return false
+	}
+}

@@ -204,8 +204,13 @@ CREATE TABLE messages (
     sender_id  BIGINT NOT NULL REFERENCES users (id),
     body       TEXT,
     image_url  TEXT,
-    sent_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    sent_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    read_at    TIMESTAMPTZ           -- NULL = unread by the other side of the booking
 );
+
+-- Chat (internal/chat): expiry is computed from the booking, not stored.
+CREATE INDEX messages_booking_idx ON messages (booking_id, id DESC);
+CREATE INDEX messages_unread_idx ON messages (booking_id) INCLUDE (sender_id) WHERE read_at IS NULL;
 
 CREATE TABLE reviews (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

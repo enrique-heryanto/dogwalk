@@ -9,6 +9,7 @@ import (
 
 	"dogwalk/internal/auth"
 	"dogwalk/internal/booking"
+	"dogwalk/internal/chat"
 	"dogwalk/internal/config"
 	"dogwalk/internal/dog"
 	"dogwalk/internal/earning"
@@ -112,6 +113,9 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	review.NewHandler(s.Review).RegisterRoutes(authed)
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
 	realtime.NewHandler(broker).RegisterRoutes(authed)
+	// Chat is API-only: it pushes through the broker, which the worker doesn't run.
+	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, clock.Real{})
+	chat.NewHandler(chatService).RegisterRoutes(authed)
 	return nil
 }
 
