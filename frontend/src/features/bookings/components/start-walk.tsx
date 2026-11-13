@@ -21,6 +21,7 @@ import {
   startWalkErrorMessage,
   startWalkSchema,
 } from '../start-walk'
+import { isLate } from '../status'
 
 // A confirmed walk, for its walker: Start walk, then the code the owner hands
 // over at pickup (ST06). Only open from shortly before the walk until its slot
@@ -39,6 +40,7 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
   const tooEarly = now < opensAt
   const owner = booking.owner.name
   const waiting = booking.owner_deadline_at !== null
+  const late = isLate(booking, now)
 
   if (now >= startClosesAt(booking)) {
     return (
@@ -62,7 +64,7 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         {waiting ? (
           <p className="text-sm font-bold text-text-label">Waiting for {owner}</p>
-        ) : booking.is_late ? (
+        ) : late ? (
           <p className="text-sm font-bold text-error">You're late for this walk</p>
         ) : (
           <p className="text-sm font-bold text-text-label">Ready for pickup?</p>
@@ -78,7 +80,7 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
             cancelled and you get your share.
           </p>
         )}
-        {booking.is_late && (
+        {late && (
           <p className="text-helper text-text-muted">
             Start as soon as you can: {owner} may cancel, and a late walk pays less.
           </p>

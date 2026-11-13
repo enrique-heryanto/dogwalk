@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Booking, BookingSide } from '@/types/api'
 import { formatRupiah, formatTimeOrSlot } from '@/utils/format'
+import { isLate } from './status'
 
 // The cancel form's only input. Mirrors POST /bookings/:id/cancel's rule: at
 // most 500 characters. It's required for the walker, which the form checks
@@ -23,7 +24,13 @@ export const canCancel = (b: Pick<Booking, 'status'>, side: BookingSide) =>
 
 type Policy = Pick<
   Booking,
-  'status' | 'total_price' | 'scheduled_at' | 'free_cancellation_until' | 'late_cancellation_refund'
+  | 'status'
+  | 'total_price'
+  | 'scheduled_at'
+  | 'free_cancellation_until'
+  | 'late_cancellation_refund'
+  | 'is_late'
+  | 'late_at'
 >
 
 export type RefundPreview = {
@@ -42,8 +49,10 @@ export function ownerRefundPreview(b: Policy, now: number): RefundPreview {
     return { now: "Nothing has been charged, so there's nothing to refund." }
 
   const full = `You'll get a full refund of ${formatRupiah(b.total_price)}.`
+  // A late walk cancels for a full refund (the server's ownerRefund).
   if (
     b.status !== 'confirmed' ||
+    isLate(b, now) ||
     !b.free_cancellation_until ||
     b.late_cancellation_refund === null
   ) {

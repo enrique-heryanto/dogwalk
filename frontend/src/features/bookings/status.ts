@@ -1,5 +1,11 @@
 import type { BookingListItem, BookingSide, BookingStatus } from '@/types/api'
 
+// Whether a confirmed walk is late as of now: already flagged, or past late_at
+// by the device clock (the server sets is_late only when its job runs).
+// late_at is null once flagged or when the owner was reported missing.
+export const isLate = (b: Pick<BookingListItem, 'is_late' | 'late_at'>, now: number) =>
+  b.is_late || (b.late_at !== null && now >= Date.parse(b.late_at))
+
 export type SidedBooking = BookingListItem & { side: BookingSide }
 
 // The caller's side of a booking. Any account can be owner on one booking and

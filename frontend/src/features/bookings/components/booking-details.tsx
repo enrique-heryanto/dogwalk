@@ -3,10 +3,11 @@ import { ButtonLink } from '@/components/ui/button'
 import { UserAvatar } from '@/components/user-avatar'
 import { paths } from '@/config/paths'
 import type { BookingListItem, BookingSide } from '@/types/api'
+import { useNow } from '@/hooks/use-now'
 import { assetUrl, formatDate, formatRupiah, formatSlot, formatTime } from '@/utils/format'
 import { canCancel } from '../cancel'
 import { walkedMinutes } from '../end-walk'
-import { needsReview, sideOf } from '../status'
+import { isLate, needsReview, sideOf } from '../status'
 import { CancelBooking } from './cancel-booking'
 import { EndWalk } from './end-walk'
 import { PaymentDue } from './payment-due'
@@ -46,6 +47,7 @@ export function BookingDetails({
   requestReviews?: ReactNode
 }) {
   const { dog, owner, walker } = booking
+  const now = useNow(30_000)
   const side = sideOf(booking, userId)
   const isOwner = side === 'pet-owner'
   const other = isOwner ? walker : owner
@@ -59,7 +61,7 @@ export function BookingDetails({
   const showStartWalk = !isOwner && booking.status === 'confirmed'
   const showEndWalk = !isOwner && booking.status === 'in_progress'
   // The walker's side of this lives in StartWalk, next to the start form.
-  const showLate = isOwner && booking.status === 'confirmed' && booking.is_late
+  const showLate = isOwner && booking.status === 'confirmed' && isLate(booking, now)
   // The walker reported the owner missing; StartWalk has the walker's side.
   const showOwnerMissing = isOwner && booking.status === 'confirmed' && booking.owner_deadline_at !== null
 
