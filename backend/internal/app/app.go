@@ -62,7 +62,6 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 		Repo:     booking.NewRepository(db),
 		Tx:       postgres.NewTxManager(db),
 		Payments: paymentService,
-		Dogs:     dogService,
 		Reviews:  reviewService,
 		Notifier: notification.NewService(),
 		Photos:   fileStore,

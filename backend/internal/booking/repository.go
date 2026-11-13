@@ -16,6 +16,8 @@ var (
 	// ErrWalkerNotFound is returned when the id isn't a walker's, or the
 	// walker has no walker profile.
 	ErrWalkerNotFound = errors.New("walker not found")
+	// ErrDogNotFound is returned when the dog isn't the owner's or was removed.
+	ErrDogNotFound = errors.New("dog not found")
 	// ErrBookingNotFound is returned when no booking matches both the id and
 	// the caller's side of it - see partyFilter.
 	ErrBookingNotFound = errors.New("booking not found")
@@ -75,6 +77,32 @@ func (r *sqlxRepository) LockWalker(ctx context.Context, walkerID int64) (Walker
 	}
 
 	return w, nil
+}
+
+// LockDog returns the walk length of one of the owner's active dogs, else
+// ErrDogNotFound. Like LockWalker it row-locks until the transaction ends, so
+// two bookings of the same dog with different walkers run their DogBusy
+// check one at a time. Always taken after LockWalker, so the order is fixed.
+//
+// The busy check stays a separate statement after this one: a check inside
+// this query would use the snapshot from before the lock wait and miss the
+// booking the lock holder just committed.
+func (r *sqlxRepository) LockDog(ctx context.Context, ownerID, dogID int64) (int, error) {
+	const query = `
+		SELECT avg_walk_time_minutes FROM dogs
+		WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL
+		FOR NO KEY UPDATE
+	`
+
+	var minutes int
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &minutes, query, dogID, ownerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrDogNotFound
+		}
+		return 0, err
+	}
+
+	return minutes, nil
 }
 
 func (r *sqlxRepository) WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error) {

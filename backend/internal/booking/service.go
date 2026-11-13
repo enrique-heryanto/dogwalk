@@ -84,6 +84,7 @@ const (
 
 type Repository interface {
 	LockWalker(ctx context.Context, walkerID int64) (Walker, error)
+	LockDog(ctx context.Context, ownerID, dogID int64) (int, error)
 	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
 	BusyWalkers(ctx context.Context, walkerIDs []int64, slot Slot, cutoffs HoldCutoffs) ([]int64, error)
 	DogBusy(ctx context.Context, dogID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
@@ -124,12 +125,6 @@ type PaymentProcessor interface {
 	CancelCheckout(ctx context.Context, bookingID int64) error
 }
 
-// DogReader reports an owner's active dog's walk length (dog). It returns a
-// not-found error for a dog that isn't theirs or was removed.
-type DogReader interface {
-	WalkDuration(ctx context.Context, ownerID, dogID int64) (int, error)
-}
-
 // ReviewGate blocks a user who owes a post-walk review (review, ST11/ST12).
 type ReviewGate interface {
 	HasPendingReview(ctx context.Context, userID int64) (bool, error)
@@ -165,7 +160,6 @@ type Deps struct {
 	Repo     Repository
 	Tx       TxRunner
 	Payments PaymentProcessor
-	Dogs     DogReader
 	Reviews  ReviewGate
 	Notifier Notifier
 	Photos   PhotoStore
@@ -188,7 +182,6 @@ type Service struct {
 	repo     Repository
 	tx       TxRunner
 	payments PaymentProcessor
-	dogs     DogReader
 	reviews  ReviewGate
 	notifier Notifier
 	photos   PhotoStore
@@ -201,7 +194,6 @@ func NewService(d Deps) *Service {
 		repo:     d.Repo,
 		tx:       d.Tx,
 		payments: d.Payments,
-		dogs:     d.Dogs,
 		reviews:  d.Reviews,
 		notifier: d.Notifier,
 		photos:   d.Photos,
@@ -223,7 +215,8 @@ func NewService(d Deps) *Service {
 // booking's status - any later booking of an overlapping slot finds it and
 // gets walker_unavailable. LockWalker only covers the instant of creation:
 // without it, two bookings arriving together could both find the slot free
-// before either inserted.
+// before either inserted. LockDog does the same for the dog, so one dog
+// can't be booked with two walkers at once.
 func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, error) {
 	// Any account can be both owner and walker, so a user with a walker
 	// profile could otherwise book themselves.
@@ -239,13 +232,8 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, 
 		return Booking{}, "", err
 	}
 
-	minutes, err := s.dogs.WalkDuration(ctx, p.OwnerID, p.DogID)
-	if err != nil {
-		return Booking{}, "", err
-	}
-
 	var created Booking
-	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		w, err := s.repo.LockWalker(ctx, p.WalkerID)
 		if err != nil {
 			if errors.Is(err, ErrWalkerNotFound) {
@@ -265,6 +253,14 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, 
 		maxKm := min(float64(w.ServiceRadiusKm), maxPickupDistanceKm)
 		if geo.DistanceKm(*w.Latitude, *w.Longitude, p.Latitude, p.Longitude) > maxKm {
 			return errWalkerOutOfRange()
+		}
+
+		minutes, err := s.repo.LockDog(ctx, p.OwnerID, p.DogID)
+		if err != nil {
+			if errors.Is(err, ErrDogNotFound) {
+				return errDogNotFound()
+			}
+			return err
 		}
 
 		// Read after the lock: a booking that waited on it must see the

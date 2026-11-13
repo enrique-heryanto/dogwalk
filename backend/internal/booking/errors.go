@@ -21,6 +21,12 @@ func errWalkerNotFound() *apperr.Error {
 	return apperr.NotFound("walker_not_found", "walker not found")
 }
 
+// errDogNotFound shares the dog domain's code: a dog that isn't the caller's
+// or was removed reads the same everywhere.
+func errDogNotFound() *apperr.Error {
+	return apperr.NotFound("dog_not_found", "dog not found")
+}
+
 func errSelfBooking() *apperr.Error {
 	return apperr.Validation("self_booking", "you can't book a walk with yourself")
 }

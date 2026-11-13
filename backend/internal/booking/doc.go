@@ -36,7 +36,6 @@
 //	PaymentProcessor  checkout, mark paid, refund, close   (payment)
 //	ReviewGate        HasPendingReview(userID) blocks booking/accepting (review)
 //	Notifier          booking lifecycle notifications      (notification)
-//	DogReader         active dog's walk length             (dog)
 //	TxRunner          one transaction across repositories  (platform/postgres)
 //	PhotoStore        end-of-walk photos                   (platform/storage)
 //	Earnings          walker earnings ledger: a completed walk (less a
