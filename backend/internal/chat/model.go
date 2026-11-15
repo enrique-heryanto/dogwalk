@@ -15,6 +15,22 @@ const (
 // ends or the booking is cancelled.
 const chatOpenAfter = time.Hour
 
+// maxWalk mirrors the cap on a dog's avg_walk_time_minutes (dog/dto.go),
+// which every booking's duration (D) is copied from.
+const maxWalk = 3 * time.Hour
+
+// listWindow is how far before now a booking's scheduled_at can be while its
+// chat is still open, so GET /chats only reads bookings scheduled after
+// now - listWindow (see CHAT_LIST_WINDOW.md in the repo root). The latest
+// close is scheduled_at + 3D + 1h: a walk can start as late as the slot end
+// (+D), the worker auto-ends it 2D after starting (booking's autoEndFactor),
+// then the chat stays open chatOpenAfter. workerLag covers the minute jobs
+// running a little behind.
+const (
+	workerLag  = 5 * time.Minute
+	listWindow = 3*maxWalk + chatOpenAfter + workerLag
+)
+
 // Booking is the slice of a bookings row chat needs: who the two parties
 // are and whether the thread is still open.
 type Booking struct {

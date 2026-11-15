@@ -24,7 +24,7 @@ type DogRequest struct {
 	Temperament        string  `json:"temperament" binding:"required,oneof=independent stubborn aloof"`
 	IsReactive         *bool   `json:"is_reactive" binding:"required"`
 	IsEscapeArtist     *bool   `json:"is_escape_artist" binding:"required"`
-	AvgWalkTimeMinutes *int    `json:"avg_walk_time_minutes" binding:"required,gt=0"`
+	AvgWalkTimeMinutes *int    `json:"avg_walk_time_minutes" binding:"required,gt=0,max=180"` // chat.maxWalk relies on this cap
 	FeedingPermissions *string `json:"feeding_permissions" binding:"required,max=2000"`
 	SpecialNeeds       *string `json:"special_needs" binding:"required,max=2000"`
 	VaccinationInfo    *string `json:"vaccination_info" binding:"required,max=2000"`

@@ -48,7 +48,8 @@ export const dogSchema = z.object({
   avg_walk_time_minutes: z
     .number({ error: 'Enter the walk length in minutes' })
     .int('Use whole minutes')
-    .positive('Must be more than 0'),
+    .positive('Must be more than 0')
+    .max(180, 'Keep it to 3 hours (180 minutes) or less'),
   feeding_permissions: notes,
   special_needs: notes,
   vaccination_info: notes,

@@ -26,7 +26,7 @@ const (
 type Repository interface {
 	GetBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
 	Create(ctx context.Context, n NewMessage) (Message, error)
-	ListChats(ctx context.Context, userID int64, cutoff time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
+	ListChats(ctx context.Context, userID int64, cutoff, since time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
 }
 
 // PhotoStore keeps chat photos (internal/platform/storage).
@@ -144,8 +144,8 @@ func (s *Service) Send(ctx context.Context, p SendParams) (Message, error) {
 // client sees it through chat.message and by reloading the first page.
 func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	limit := pagination.Limit(p.Limit)
-	cutoff := s.clock.Now().Add(-chatOpenAfter)
-	chats, err := s.repo.ListChats(ctx, p.UserID, cutoff, p.Before, limit+1)
+	now := s.clock.Now()
+	chats, err := s.repo.ListChats(ctx, p.UserID, now.Add(-chatOpenAfter), now.Add(-listWindow), p.Before, limit+1)
 	if err != nil {
 		return Page{}, errListFailed(err)
 	}

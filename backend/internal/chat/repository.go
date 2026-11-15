@@ -76,7 +76,8 @@ const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirme
 
 // ListChats returns up to limit of userID's open chats (cutoff = now -
 // chatOpenAfter), latest activity first, starting after before (nil: from
-// the latest).
+// the latest). Only bookings scheduled after since (now - listWindow) are
+// read: no booking scheduled earlier can still have an open chat.
 //
 // Each side is its own branch, like booking's ListPast, so it range-scans
 // its (side_id, scheduled_at DESC, id DESC) index over recent bookings only.
@@ -84,20 +85,19 @@ const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirme
 // can book themselves. The activity sort key is computed, so every page
 // works out all open chats before cutting; the expiry keeps that set small.
 //
-// shortcut: the 1-day scheduled_at slack assumes the minute workers (auto
-// end, no-show cancel, acceptance expiry) don't let a live booking sit a day
-// past its slot; if they stall that long, its chat drops off the list (still
-// sendable). Widen the slack if that ever matters.
-func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error) {
-	args := []any{userID, cutoff, limit}
+// shortcut: since relies on the minute workers (no-show cancel, auto end)
+// running; if they stall past workerLag, a stuck booking's chat drops off the
+// list (still sendable). Index live bookings by status if that ever matters.
+func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff, since time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error) {
+	args := []any{userID, cutoff, since, limit}
 	after := ""
 	if before != nil {
-		after = `WHERE (COALESCE(m.sent_at, b.paid_at), b.id) < ($4, $5)`
+		after = `WHERE (COALESCE(m.sent_at, b.paid_at), b.id) < ($5, $6)`
 		args = append(args, before.At, before.ID)
 	}
 	branch := func(side string) string {
 		return `(SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
-			WHERE ` + side + ` AND scheduled_at > $2::timestamptz - interval '1 day' AND ` + openChatFilter + `)`
+			WHERE ` + side + ` AND scheduled_at > $3 AND ` + openChatFilter + `)`
 	}
 	// The page is cut before the counterpart, dog and unread count are
 	// joined, so those run per listed chat, not per open chat.
@@ -119,7 +119,7 @@ func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff tim
 			) AS m ON true
 			` + after + `
 			ORDER BY activity_at DESC, b.id DESC
-			LIMIT $3
+			LIMIT $4
 		) AS p
 		JOIN users AS u ON u.id = CASE WHEN p.owner_id = $1 THEN p.walker_id ELSE p.owner_id END
 		JOIN dogs AS d ON d.id = p.dog_id

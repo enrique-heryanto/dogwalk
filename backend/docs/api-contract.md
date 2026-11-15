@@ -637,7 +637,7 @@ Update is a **full replace** — send every field both times.
 | `temperament` | string | required, one of `independent`, `stubborn`, `aloof` |
 | `is_reactive` | boolean | required (present, not `null`) — `false` is valid |
 | `is_escape_artist` | boolean | required (present, not `null`) — `false` is valid |
-| `avg_walk_time_minutes` | integer | required, > 0. Becomes a booking's `duration_minutes` |
+| `avg_walk_time_minutes` | integer | required, 1–180. Becomes a booking's `duration_minutes` |
 | `feeding_permissions` | string | required (present, not `null`), max 2000 chars — `""` allowed |
 | `special_needs` | string | required (present, not `null`), max 2000 chars — `""` allowed |
 | `vaccination_info` | string | required (present, not `null`), max 2000 chars — `""` allowed |
