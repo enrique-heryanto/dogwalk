@@ -24,3 +24,7 @@ func errChatClosed() *apperr.Error {
 func errSendFailed(err error) *apperr.Error {
 	return apperr.Internal("message_send_failed", "could not send the message", err)
 }
+
+func errListFailed(err error) *apperr.Error {
+	return apperr.Internal("chat_list_failed", "could not load chats", err)
+}

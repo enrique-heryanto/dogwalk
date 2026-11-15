@@ -46,3 +46,58 @@ type NewMessage struct {
 	Body      *string
 	ImagePath *string
 }
+
+// PersonSummary is the other party of a listed chat.
+type PersonSummary struct {
+	ID         int64   `db:"id"`
+	Name       string  `db:"name"`
+	AvatarPath *string `db:"avatar_path"`
+}
+
+// DogSummary is the dog a listed chat's booking is for. A deleted dog is
+// still listed: its bookings are walk history.
+type DogSummary struct {
+	ID         int64   `db:"id"`
+	Name       string  `db:"name"`
+	AvatarPath *string `db:"avatar_path"`
+}
+
+// ListedChat is one open chat in GET /chats: its booking, the caller's
+// counterpart, the dog, the latest message and how many the caller hasn't
+// read. The latest message is flat nullable columns, since a booking may
+// have none yet and sqlx can't scan a LEFT JOIN miss into a nested struct.
+// ActivityAt (latest message, else when the booking was paid) orders the list.
+type ListedChat struct {
+	BookingID   int64         `db:"booking_id"`
+	Code        string        `db:"code"`
+	Status      string        `db:"status"`
+	ScheduledAt time.Time     `db:"scheduled_at"`
+	Counterpart PersonSummary `db:"counterpart"`
+	Dog         DogSummary    `db:"dog"`
+
+	LastID        *int64     `db:"last_id"`
+	LastSenderID  *int64     `db:"last_sender_id"`
+	LastBody      *string    `db:"last_body"`
+	LastImagePath *string    `db:"last_image_url"`
+	LastSentAt    *time.Time `db:"last_sent_at"`
+	LastReadAt    *time.Time `db:"last_read_at"`
+
+	UnreadCount int       `db:"unread_count"`
+	ActivityAt  time.Time `db:"activity_at"`
+}
+
+// LastMessage is the chat's latest message, nil when there's none yet.
+func (c ListedChat) LastMessage() *Message {
+	if c.LastID == nil {
+		return nil
+	}
+	return &Message{
+		ID:        *c.LastID,
+		BookingID: c.BookingID,
+		SenderID:  *c.LastSenderID,
+		Body:      c.LastBody,
+		ImagePath: c.LastImagePath,
+		SentAt:    *c.LastSentAt,
+		ReadAt:    c.LastReadAt,
+	}
+}

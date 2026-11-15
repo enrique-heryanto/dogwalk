@@ -1,6 +1,10 @@
 package chat
 
-import "time"
+import (
+	"time"
+
+	"dogwalk/pkg/pagination"
+)
 
 // uploadURLPrefix must match the static mount in internal/app.
 const uploadURLPrefix = "/uploads/"
@@ -25,18 +29,79 @@ type MessageResponse struct {
 }
 
 func newMessageResponse(m Message) MessageResponse {
-	var imageURL *string
-	if m.ImagePath != nil {
-		u := uploadURLPrefix + *m.ImagePath
-		imageURL = &u
-	}
 	return MessageResponse{
 		ID:        m.ID,
 		BookingID: m.BookingID,
 		SenderID:  m.SenderID,
 		Body:      m.Body,
-		ImageURL:  imageURL,
+		ImageURL:  uploadURL(m.ImagePath),
 		SentAt:    m.SentAt,
 		ReadAt:    m.ReadAt,
 	}
+}
+
+// ListChatsQuery is the query string of GET /chats. Before is the
+// next_cursor of the previous page, opaque to the client. The json tags only
+// name the fields in validation errors.
+type ListChatsQuery struct {
+	Limit  int    `form:"limit" json:"limit" binding:"omitempty,min=1,max=50"`
+	Before string `form:"before" json:"before"`
+}
+
+type ChatBookingResponse struct {
+	ID          int64     `json:"id"`
+	Code        string    `json:"code"`
+	Status      string    `json:"status"`
+	ScheduledAt time.Time `json:"scheduled_at"`
+}
+
+type SummaryResponse struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatar_url"`
+}
+
+type ChatResponse struct {
+	Booking     ChatBookingResponse `json:"booking"`
+	Counterpart SummaryResponse     `json:"counterpart"`
+	Dog         SummaryResponse     `json:"dog"`
+	LastMessage *MessageResponse    `json:"last_message"`
+	UnreadCount int                 `json:"unread_count"`
+	ActivityAt  time.Time           `json:"activity_at"`
+}
+
+// ChatPageResponse is one page of GET /chats. Chats is always non-nil;
+// next_cursor is null on the last page.
+type ChatPageResponse struct {
+	Chats      []ChatResponse `json:"chats"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+func newChatPageResponse(p Page) ChatPageResponse {
+	chats := make([]ChatResponse, 0, len(p.Chats))
+	for _, c := range p.Chats {
+		var last *MessageResponse
+		if m := c.LastMessage(); m != nil {
+			r := newMessageResponse(*m)
+			last = &r
+		}
+		chats = append(chats, ChatResponse{
+			Booking:     ChatBookingResponse{ID: c.BookingID, Code: c.Code, Status: c.Status, ScheduledAt: c.ScheduledAt},
+			Counterpart: SummaryResponse{ID: c.Counterpart.ID, Name: c.Counterpart.Name, AvatarURL: uploadURL(c.Counterpart.AvatarPath)},
+			Dog:         SummaryResponse{ID: c.Dog.ID, Name: c.Dog.Name, AvatarURL: uploadURL(c.Dog.AvatarPath)},
+			LastMessage: last,
+			UnreadCount: c.UnreadCount,
+			ActivityAt:  c.ActivityAt,
+		})
+	}
+	return ChatPageResponse{Chats: chats, NextCursor: pagination.EncodeNext(p.NextCursor)}
+}
+
+// uploadURL turns a path relative to UPLOAD_DIR into its public URL.
+func uploadURL(relPath *string) *string {
+	if relPath == nil {
+		return nil
+	}
+	u := uploadURLPrefix + *relPath
+	return &u
 }

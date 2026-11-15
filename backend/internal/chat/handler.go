@@ -13,6 +13,7 @@ import (
 	"dogwalk/pkg/apperr"
 	"dogwalk/pkg/httpx"
 	"dogwalk/pkg/imageupload"
+	"dogwalk/pkg/pagination"
 )
 
 // maxSendBytes caps POST /bookings/:id/messages' whole multipart body (photo
@@ -21,6 +22,7 @@ const maxSendBytes = 5 << 20
 
 type ChatService interface {
 	Send(ctx context.Context, params SendParams) (Message, error)
+	List(ctx context.Context, params ListParams) (Page, error)
 }
 
 type Handler struct {
@@ -35,6 +37,37 @@ func NewHandler(service ChatService) *Handler {
 // can send; the service finds the booking only when the caller is one.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/messages", middleware.MaxBodySize(maxSendBytes), h.Send)
+	rg.GET("/chats", h.List)
+}
+
+// List pages the caller's open chats, latest activity first. before is the
+// previous page's next_cursor, passed back untouched.
+func (h *Handler) List(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	var q ListChatsQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(q, err))
+		return
+	}
+
+	before, err := pagination.Decode(q.Before)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	page, err := h.service.List(c.Request.Context(), ListParams{UserID: userID, Before: before, Limit: q.Limit})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newChatPageResponse(page))
 }
 
 // Send is multipart: body (text) and/or the "photo" file. The file is read

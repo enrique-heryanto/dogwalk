@@ -10,6 +10,7 @@ import (
 
 	"dogwalk/pkg/clock"
 	"dogwalk/pkg/imageupload"
+	"dogwalk/pkg/pagination"
 )
 
 const (
@@ -25,6 +26,7 @@ const (
 type Repository interface {
 	GetBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
 	Create(ctx context.Context, n NewMessage) (Message, error)
+	ListChats(ctx context.Context, userID int64, cutoff time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
 }
 
 // PhotoStore keeps chat photos (internal/platform/storage).
@@ -45,6 +47,21 @@ type SendParams struct {
 	SenderID  int64
 	Body      *string
 	Photo     io.Reader
+}
+
+// ListParams is one page of UserID's open chats. Before is the previous
+// page's next cursor (nil: from the latest); Limit 0 means
+// pagination.DefaultLimit.
+type ListParams struct {
+	UserID int64
+	Before *pagination.TimeID
+	Limit  int
+}
+
+// Page is one page of chats. NextCursor is nil on the last page.
+type Page struct {
+	Chats      []ListedChat
+	NextCursor *pagination.TimeID
 }
 
 type Service struct {
@@ -122,10 +139,27 @@ func (s *Service) Send(ctx context.Context, p SendParams) (Message, error) {
 	return m, nil
 }
 
+// List pages the caller's open chats, latest activity first. A chat that
+// gets a message while the client is paging jumps above the cursor; the
+// client sees it through chat.message and by reloading the first page.
+func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
+	limit := pagination.Limit(p.Limit)
+	cutoff := s.clock.Now().Add(-chatOpenAfter)
+	chats, err := s.repo.ListChats(ctx, p.UserID, cutoff, p.Before, limit+1)
+	if err != nil {
+		return Page{}, errListFailed(err)
+	}
+
+	chats, next := pagination.Trim(chats, limit, func(c ListedChat) pagination.TimeID {
+		return pagination.TimeID{At: c.ActivityAt, ID: c.BookingID}
+	})
+	return Page{Chats: chats, NextCursor: next}, nil
+}
+
 // chatOpen reports whether b's chat still takes messages at now: while the
 // booking is live, and for chatOpenAfter once the walk ended or a paid
 // booking was cancelled. An unpaid booking was never visible to the walker,
-// so it has no chat.
+// so it has no chat. repository.go's openChatFilter is the same rule in SQL.
 func chatOpen(b Booking, now time.Time) bool {
 	switch b.Status {
 	case statusPending, statusConfirmed, statusInProgress:

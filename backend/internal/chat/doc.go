@@ -16,7 +16,12 @@
 // satisfied by internal/realtime. A failed push is logged, not returned:
 // the message is already saved and clients catch up when they refetch.
 //
-// Routes: POST /api/v1/bookings/:id/messages.
+// GET /chats lists the caller's open chats, latest activity (last message,
+// else when the booking was paid) first, with the counterpart, the dog, the
+// latest message and the caller's unread count. Keyset-paged on
+// (activity_at, booking_id) like GET /bookings/past.
+//
+// Routes: POST /api/v1/bookings/:id/messages, GET /api/v1/chats.
 //
 // Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
 package chat

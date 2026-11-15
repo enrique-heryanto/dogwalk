@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+
+	"dogwalk/pkg/pagination"
 )
 
 // ErrBookingNotFound is returned when no booking has both the id and the
@@ -64,4 +66,74 @@ func (r *sqlxRepository) Create(ctx context.Context, n NewMessage) (Message, err
 		ImagePath: n.ImagePath,
 		SentAt:    row.SentAt,
 	}, nil
+}
+
+// openChatFilter is chatOpen (service.go) in SQL, with the cutoff (now minus
+// chatOpenAfter) as $2. Keep the two in step.
+const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirmed + `', '` + statusInProgress + `')
+	OR (status = '` + statusCompleted + `' AND ended_at > $2)
+	OR (status = '` + statusCancelled + `' AND paid_at IS NOT NULL AND cancelled_at > $2))`
+
+// ListChats returns up to limit of userID's open chats (cutoff = now -
+// chatOpenAfter), latest activity first, starting after before (nil: from
+// the latest).
+//
+// Each side is its own branch, like booking's ListPast, so it range-scans
+// its (side_id, scheduled_at DESC, id DESC) index over recent bookings only.
+// A walker only sees paid bookings. UNION ALL can't duplicate a row: nobody
+// can book themselves. The activity sort key is computed, so every page
+// works out all open chats before cutting; the expiry keeps that set small.
+//
+// shortcut: the 1-day scheduled_at slack assumes the minute workers (auto
+// end, no-show cancel, acceptance expiry) don't let a live booking sit a day
+// past its slot; if they stall that long, its chat drops off the list (still
+// sendable). Widen the slack if that ever matters.
+func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error) {
+	args := []any{userID, cutoff, limit}
+	after := ""
+	if before != nil {
+		after = `WHERE (COALESCE(m.sent_at, b.paid_at), b.id) < ($4, $5)`
+		args = append(args, before.At, before.ID)
+	}
+	branch := func(side string) string {
+		return `(SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+			WHERE ` + side + ` AND scheduled_at > $2::timestamptz - interval '1 day' AND ` + openChatFilter + `)`
+	}
+	// The page is cut before the counterpart, dog and unread count are
+	// joined, so those run per listed chat, not per open chat.
+	query := `
+		SELECT p.booking_id, p.code, p.status, p.scheduled_at,
+		       u.id AS "counterpart.id", u.name AS "counterpart.name", u.avatar_path AS "counterpart.avatar_path",
+		       d.id AS "dog.id", d.name AS "dog.name", d.avatar_path AS "dog.avatar_path",
+		       p.last_id, p.last_sender_id, p.last_body, p.last_image_url, p.last_sent_at, p.last_read_at,
+		       unread.n AS unread_count, p.activity_at
+		FROM (
+			SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+			       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+			       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+			       COALESCE(m.sent_at, b.paid_at) AS activity_at
+			FROM (` + branch(`owner_id = $1`) + ` UNION ALL ` + branch(`walker_id = $1 AND paid_at IS NOT NULL`) + `) AS b
+			LEFT JOIN LATERAL (
+				SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+				WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+			) AS m ON true
+			` + after + `
+			ORDER BY activity_at DESC, b.id DESC
+			LIMIT $3
+		) AS p
+		JOIN users AS u ON u.id = CASE WHEN p.owner_id = $1 THEN p.walker_id ELSE p.owner_id END
+		JOIN dogs AS d ON d.id = p.dog_id
+		CROSS JOIN LATERAL (
+			SELECT count(*) AS n FROM messages
+			WHERE booking_id = p.booking_id AND read_at IS NULL AND sender_id <> $1
+		) AS unread
+		ORDER BY p.activity_at DESC, p.booking_id DESC
+	`
+
+	var chats []ListedChat
+	if err := r.db.SelectContext(ctx, &chats, query, args...); err != nil {
+		return nil, err
+	}
+
+	return chats, nil
 }
