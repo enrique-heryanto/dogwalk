@@ -23,6 +23,7 @@ const maxSendBytes = 5 << 20
 type ChatService interface {
 	Send(ctx context.Context, params SendParams) (Message, error)
 	List(ctx context.Context, params ListParams) (Page, error)
+	UnreadCount(ctx context.Context, userID int64) (int, error)
 	ListMessages(ctx context.Context, params ListMessagesParams) (MessagePage, error)
 }
 
@@ -40,6 +41,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/messages", middleware.MaxBodySize(maxSendBytes), h.Send)
 	rg.GET("/bookings/:id/messages", h.ListMessages)
 	rg.GET("/chats", h.List)
+	rg.GET("/chats/unread", h.Unread)
 }
 
 // List pages the caller's open chats, latest activity first. before is the
@@ -70,6 +72,23 @@ func (h *Handler) List(c *gin.Context) {
 	}
 
 	httpx.OK(c, newChatPageResponse(page))
+}
+
+// Unread is the caller's unread message total across their open chats.
+func (h *Handler) Unread(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	n, err := h.service.UnreadCount(c.Request.Context(), userID)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, UnreadResponse{Count: n})
 }
 
 // ListMessages pages a booking's thread, newest first. before is the

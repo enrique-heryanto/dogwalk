@@ -94,6 +94,11 @@ type ChatResponse struct {
 
 // ChatPageResponse is one page of GET /chats. Chats is always non-nil;
 // next_cursor is null on the last page.
+// UnreadResponse is GET /chats/unread: unread messages across open chats.
+type UnreadResponse struct {
+	Count int `json:"count"`
+}
+
 type ChatPageResponse struct {
 	Chats      []ChatResponse `json:"chats"`
 	NextCursor *string        `json:"next_cursor"`

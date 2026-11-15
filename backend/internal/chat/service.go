@@ -29,6 +29,7 @@ type Repository interface {
 	Create(ctx context.Context, n NewMessage) (Message, error)
 	ListMessages(ctx context.Context, bookingID, before int64, limit int) ([]Message, error)
 	ListChats(ctx context.Context, userID int64, cutoff, since time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
+	CountUnread(ctx context.Context, userID int64, cutoff, since time.Time) (int, error)
 }
 
 // PhotoStore keeps chat photos (internal/platform/storage).
@@ -172,6 +173,17 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 		return pagination.TimeID{At: c.ActivityAt, ID: c.BookingID}
 	})
 	return Page{Chats: chats, NextCursor: next}, nil
+}
+
+// UnreadCount is how many messages wait on userID across their open chats:
+// the sum of GET /chats' unread counts, for the Chat tab badge.
+func (s *Service) UnreadCount(ctx context.Context, userID int64) (int, error) {
+	now := s.clock.Now()
+	n, err := s.repo.CountUnread(ctx, userID, now.Add(-chatOpenAfter), now.Add(-listWindow))
+	if err != nil {
+		return 0, errUnreadCountFailed(err)
+	}
+	return n, nil
 }
 
 // ListMessages pages a booking's thread, newest first, for either party.

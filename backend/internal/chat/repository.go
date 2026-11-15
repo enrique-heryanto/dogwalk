@@ -94,16 +94,25 @@ const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirme
 	OR (status = '` + statusCompleted + `' AND ended_at > $2)
 	OR (status = '` + statusCancelled + `' AND paid_at IS NOT NULL AND cancelled_at > $2))`
 
+// openBookings is the caller's ($1) bookings with an open chat (cutoff $2),
+// scheduled after since ($3). Each side is its own branch, like booking's
+// ListPast, so it range-scans its (side_id, scheduled_at DESC, id DESC) index
+// over recent bookings only. A walker only sees paid bookings. UNION ALL
+// can't duplicate a row: nobody can book themselves.
+var openBookings = openBookingsBranch(`owner_id = $1`) + ` UNION ALL ` + openBookingsBranch(`walker_id = $1 AND paid_at IS NOT NULL`)
+
+func openBookingsBranch(side string) string {
+	return `(SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE ` + side + ` AND scheduled_at > $3 AND ` + openChatFilter + `)`
+}
+
 // ListChats returns up to limit of userID's open chats (cutoff = now -
 // chatOpenAfter), latest activity first, starting after before (nil: from
 // the latest). Only bookings scheduled after since (now - listWindow) are
 // read: no booking scheduled earlier can still have an open chat.
 //
-// Each side is its own branch, like booking's ListPast, so it range-scans
-// its (side_id, scheduled_at DESC, id DESC) index over recent bookings only.
-// A walker only sees paid bookings. UNION ALL can't duplicate a row: nobody
-// can book themselves. The activity sort key is computed, so every page
-// works out all open chats before cutting; the expiry keeps that set small.
+// The activity sort key is computed, so every page works out all open chats
+// (openBookings) before cutting; the expiry keeps that set small.
 //
 // shortcut: since relies on the minute workers (no-show cancel, auto end)
 // running; if they stall past workerLag, a stuck booking's chat drops off the
@@ -114,10 +123,6 @@ func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff, si
 	if before != nil {
 		after = `WHERE (COALESCE(m.sent_at, b.paid_at), b.id) < ($5, $6)`
 		args = append(args, before.At, before.ID)
-	}
-	branch := func(side string) string {
-		return `(SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
-			WHERE ` + side + ` AND scheduled_at > $3 AND ` + openChatFilter + `)`
 	}
 	// The page is cut before the counterpart, dog and unread count are
 	// joined, so those run per listed chat, not per open chat.
@@ -132,7 +137,7 @@ func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff, si
 			       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
 			       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
 			       COALESCE(m.sent_at, b.paid_at) AS activity_at
-			FROM (` + branch(`owner_id = $1`) + ` UNION ALL ` + branch(`walker_id = $1 AND paid_at IS NOT NULL`) + `) AS b
+			FROM (` + openBookings + `) AS b
 			LEFT JOIN LATERAL (
 				SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
 				WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
@@ -156,4 +161,26 @@ func (r *sqlxRepository) ListChats(ctx context.Context, userID int64, cutoff, si
 	}
 
 	return chats, nil
+}
+
+// CountUnread counts the messages waiting on userID across their open chats
+// (same cutoff and since as ListChats). The per-booking count(*) in LATERAL
+// can't be flattened into a join, so it always probes messages_unread_idx
+// once per open booking; a plain join can be planned from that index
+// instead, i.e. over every unread message in the system.
+func (r *sqlxRepository) CountUnread(ctx context.Context, userID int64, cutoff, since time.Time) (int, error) {
+	query := `
+		SELECT COALESCE(sum(unread.n), 0)::bigint FROM (` + openBookings + `) AS b
+		CROSS JOIN LATERAL (
+			SELECT count(*) AS n FROM messages
+			WHERE booking_id = b.id AND read_at IS NULL AND sender_id <> $1
+		) AS unread
+	`
+
+	var n int
+	if err := r.db.GetContext(ctx, &n, query, userID, cutoff, since); err != nil {
+		return 0, err
+	}
+
+	return n, nil
 }

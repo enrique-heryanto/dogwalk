@@ -21,11 +21,14 @@
 // latest message and the caller's unread count. Keyset-paged on
 // (activity_at, booking_id) like GET /bookings/past.
 //
+// GET /chats/unread is the total of those unread counts, for the Chat tab
+// badge.
+//
 // GET /bookings/:id/messages pages one thread, newest first, keyset on the
 // message id. Either party can read it, also after the chat has closed.
 //
 // Routes: POST /api/v1/bookings/:id/messages, GET /api/v1/bookings/:id/messages,
-// GET /api/v1/chats.
+// GET /api/v1/chats, GET /api/v1/chats/unread.
 //
 // Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
 package chat

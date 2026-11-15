@@ -360,3 +360,9 @@ export type ChatPage = {
   chats: Chat[]
   next_cursor: string | null
 }
+
+// GET /chats/unread: unread messages across the caller's open chats (the sum
+// of their unread_count), for the Chat tab badge.
+export type UnreadCount = {
+  count: number
+}

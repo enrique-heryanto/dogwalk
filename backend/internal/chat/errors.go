@@ -32,3 +32,7 @@ func errListFailed(err error) *apperr.Error {
 func errMessageListFailed(err error) *apperr.Error {
 	return apperr.Internal("message_list_failed", "could not load messages", err)
 }
+
+func errUnreadCountFailed(err error) *apperr.Error {
+	return apperr.Internal("unread_count_failed", "could not count unread messages", err)
+}
