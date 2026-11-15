@@ -68,6 +68,26 @@ func (r *sqlxRepository) Create(ctx context.Context, n NewMessage) (Message, err
 	}, nil
 }
 
+// ListMessages returns up to limit of the booking's messages with an id
+// below before, newest first: messages are append-only, so id order is send
+// order. The caller has already checked the booking is theirs.
+func (r *sqlxRepository) ListMessages(ctx context.Context, bookingID, before int64, limit int) ([]Message, error) {
+	const query = `
+		SELECT id, booking_id, sender_id, body, image_url, sent_at, read_at
+		FROM messages
+		WHERE booking_id = $1 AND id < $2
+		ORDER BY id DESC
+		LIMIT $3
+	`
+
+	messages := []Message{}
+	if err := r.db.SelectContext(ctx, &messages, query, bookingID, before, limit); err != nil {
+		return nil, err
+	}
+
+	return messages, nil
+}
+
 // openChatFilter is chatOpen (service.go) in SQL, with the cutoff (now minus
 // chatOpenAfter) as $2. Keep the two in step.
 const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirmed + `', '` + statusInProgress + `')

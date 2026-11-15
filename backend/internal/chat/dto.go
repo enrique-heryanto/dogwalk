@@ -40,6 +40,28 @@ func newMessageResponse(m Message) MessageResponse {
 	}
 }
 
+// ListMessagesQuery is the query string of GET /bookings/:id/messages.
+// Before is the next_cursor of the previous page (a message id).
+type ListMessagesQuery struct {
+	Limit  int   `form:"limit" json:"limit" binding:"omitempty,min=1,max=50"`
+	Before int64 `form:"before" json:"before" binding:"omitempty,gt=0"`
+}
+
+// MessagePageResponse is one page of a thread, newest first. Messages is
+// always non-nil; next_cursor is null on the last page.
+type MessagePageResponse struct {
+	Messages   []MessageResponse `json:"messages"`
+	NextCursor *int64            `json:"next_cursor"`
+}
+
+func newMessagePageResponse(p MessagePage) MessagePageResponse {
+	messages := make([]MessageResponse, 0, len(p.Messages))
+	for _, m := range p.Messages {
+		messages = append(messages, newMessageResponse(m))
+	}
+	return MessagePageResponse{Messages: messages, NextCursor: p.NextCursor}
+}
+
 // ListChatsQuery is the query string of GET /chats. Before is the
 // next_cursor of the previous page, opaque to the client. The json tags only
 // name the fields in validation errors.

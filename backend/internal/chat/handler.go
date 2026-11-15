@@ -23,6 +23,7 @@ const maxSendBytes = 5 << 20
 type ChatService interface {
 	Send(ctx context.Context, params SendParams) (Message, error)
 	List(ctx context.Context, params ListParams) (Page, error)
+	ListMessages(ctx context.Context, params ListMessagesParams) (MessagePage, error)
 }
 
 type Handler struct {
@@ -37,6 +38,7 @@ func NewHandler(service ChatService) *Handler {
 // can send; the service finds the booking only when the caller is one.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/messages", middleware.MaxBodySize(maxSendBytes), h.Send)
+	rg.GET("/bookings/:id/messages", h.ListMessages)
 	rg.GET("/chats", h.List)
 }
 
@@ -68,6 +70,42 @@ func (h *Handler) List(c *gin.Context) {
 	}
 
 	httpx.OK(c, newChatPageResponse(page))
+}
+
+// ListMessages pages a booking's thread, newest first. before is the
+// previous page's next_cursor.
+func (h *Handler) ListMessages(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	// A non-integer :id is reported like any booking the caller can't see.
+	bookingID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		httpx.Error(c, errBookingNotFound())
+		return
+	}
+
+	var q ListMessagesQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(q, err))
+		return
+	}
+
+	page, err := h.service.ListMessages(c.Request.Context(), ListMessagesParams{
+		BookingID: bookingID,
+		UserID:    userID,
+		Before:    q.Before,
+		Limit:     q.Limit,
+	})
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.OK(c, newMessagePageResponse(page))
 }
 
 // Send is multipart: body (text) and/or the "photo" file. The file is read

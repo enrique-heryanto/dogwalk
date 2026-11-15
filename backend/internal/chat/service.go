@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 type Repository interface {
 	GetBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
 	Create(ctx context.Context, n NewMessage) (Message, error)
+	ListMessages(ctx context.Context, bookingID, before int64, limit int) ([]Message, error)
 	ListChats(ctx context.Context, userID int64, cutoff, since time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
 }
 
@@ -62,6 +64,22 @@ type ListParams struct {
 type Page struct {
 	Chats      []ListedChat
 	NextCursor *pagination.TimeID
+}
+
+// ListMessagesParams is one page of BookingID's thread as UserID sees it.
+// Before is the previous page's NextCursor; 0 starts from the newest. Limit
+// 0 means pagination.DefaultLimit.
+type ListMessagesParams struct {
+	BookingID int64
+	UserID    int64
+	Before    int64
+	Limit     int
+}
+
+// MessagePage is one page of a thread. NextCursor is nil on the last page.
+type MessagePage struct {
+	Messages   []Message
+	NextCursor *int64
 }
 
 type Service struct {
@@ -154,6 +172,30 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 		return pagination.TimeID{At: c.ActivityAt, ID: c.BookingID}
 	})
 	return Page{Chats: chats, NextCursor: next}, nil
+}
+
+// ListMessages pages a booking's thread, newest first, for either party.
+// A closed chat is still readable; only sending stops.
+func (s *Service) ListMessages(ctx context.Context, p ListMessagesParams) (MessagePage, error) {
+	if _, err := s.repo.GetBooking(ctx, p.BookingID, p.UserID); err != nil {
+		if errors.Is(err, ErrBookingNotFound) {
+			return MessagePage{}, errBookingNotFound()
+		}
+		return MessagePage{}, errMessageListFailed(err)
+	}
+
+	before := p.Before
+	if before == 0 {
+		before = math.MaxInt64
+	}
+	limit := pagination.Limit(p.Limit)
+	messages, err := s.repo.ListMessages(ctx, p.BookingID, before, limit+1)
+	if err != nil {
+		return MessagePage{}, errMessageListFailed(err)
+	}
+
+	messages, next := pagination.Trim(messages, limit, func(m Message) int64 { return m.ID })
+	return MessagePage{Messages: messages, NextCursor: next}, nil
 }
 
 // chatOpen reports whether b's chat still takes messages at now: while the

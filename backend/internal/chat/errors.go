@@ -28,3 +28,7 @@ func errSendFailed(err error) *apperr.Error {
 func errListFailed(err error) *apperr.Error {
 	return apperr.Internal("chat_list_failed", "could not load chats", err)
 }
+
+func errMessageListFailed(err error) *apperr.Error {
+	return apperr.Internal("message_list_failed", "could not load messages", err)
+}
