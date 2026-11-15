@@ -1,3 +1,5 @@
+import { ApiError } from '@/lib/api-client'
+
 // Thrown when the browser can't decode the picked file as an image (not an
 // image at all, or a format this browser can't read, like HEIC outside
 // Safari).
@@ -49,4 +51,23 @@ export function avatarFormData(file: File) {
   const form = new FormData()
   form.append('avatar', file)
   return form
+}
+
+// Copy for a photo the user can fix by picking another one, or undefined
+// when the error isn't about the photo. Branches on the code, never the
+// server's message.
+export function photoErrorMessage(error: unknown) {
+  if (error instanceof ImageReadError) return 'Choose a JPEG, PNG or WebP photo.'
+  const code = error instanceof ApiError ? error.code : undefined
+  switch (code) {
+    case 'photo_unsupported_type':
+      return 'Choose a JPEG, PNG or WebP photo.'
+    case 'photo_too_large':
+      return 'That photo is over 5 MB.'
+    case 'photo_empty':
+    case 'photo_required':
+      return 'That photo is empty. Take another one.'
+    default:
+      return undefined
+  }
 }

@@ -1,6 +1,4 @@
 import { z } from 'zod'
-import { ApiError } from '@/lib/api-client'
-import { ImageReadError } from '@/lib/image'
 import type { Booking } from '@/types/api'
 
 // The end walk form's text input; the photo is kept outside the form.
@@ -30,23 +28,4 @@ export function walkedMinutes(b: Walk, now: number) {
 export function isEndingEarly(b: Walk & Pick<Booking, 'duration_minutes'>, now: number) {
   if (!b.started_at) return false
   return now - Date.parse(b.started_at) < b.duration_minutes * earlyEndRatio * 60_000
-}
-
-// Copy for a photo the walker can fix by picking another one, or undefined
-// when the error isn't about the photo. Branches on the code, never the
-// server's message.
-export function endPhotoErrorMessage(error: unknown) {
-  if (error instanceof ImageReadError) return 'Choose a JPEG, PNG or WebP photo.'
-  const code = error instanceof ApiError ? error.code : undefined
-  switch (code) {
-    case 'photo_unsupported_type':
-      return 'Choose a JPEG, PNG or WebP photo.'
-    case 'photo_too_large':
-      return 'That photo is over 5 MB.'
-    case 'photo_empty':
-    case 'photo_required':
-      return 'That photo is empty. Take another one.'
-    default:
-      return undefined
-  }
 }

@@ -41,9 +41,6 @@ export const paths = {
   walkerRequests: '/walker/requests',
   // The caller's open chats (nav tab).
   chat: '/chat',
-
-  // Planned: already linked to (dashboard, booking wizard) but not in app/router.tsx yet, so they
-  // show the not-found page until their route lands.
-  // One booking's chat thread, from the chat list.
+  // One booking's chat thread, from the chat list and the booking's page.
   chatThread: (bookingId: number) => `/chat/${bookingId}`,
 }

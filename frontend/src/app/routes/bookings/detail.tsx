@@ -1,8 +1,10 @@
+import { MessageCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { LocationMap } from '@/components/location-map'
 import { type QueryLike, QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
+import { ButtonLink } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { paths } from '@/config/paths'
 import { isBookingNotFound, useBooking } from '@/features/bookings/api'
@@ -99,6 +101,13 @@ export default function BookingDetailRoute() {
                   ) : undefined
                 }
               />
+              {/* Only a paid booking has a chat: the walker never sees an unpaid one. */}
+              {b.paid_at !== null && (
+                <ButtonLink variant="secondary" to={paths.chatThread(b.id)}>
+                  <MessageCircle className="size-5" aria-hidden="true" />
+                  Chat with {sideOf(b, userId) === 'pet-owner' ? b.walker.name : b.owner.name}
+                </ButtonLink>
+              )}
             </div>
           )}
         </QueryState>

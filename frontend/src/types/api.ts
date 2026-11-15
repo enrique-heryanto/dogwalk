@@ -341,6 +341,13 @@ export type Message = {
   read_at: string | null
 }
 
+// GET /bookings/:id/messages: one page of a thread, newest first. Pass
+// next_cursor (a message id) as ?before= for older ones; null on the last page.
+export type MessagePage = {
+  messages: Message[]
+  next_cursor: number | null
+}
+
 // GET /chats item: one booking's thread as the caller sees it. counterpart is
 // the other party; last_message is null before anyone writes. activity_at is
 // the last message's time, else when the booking was paid.

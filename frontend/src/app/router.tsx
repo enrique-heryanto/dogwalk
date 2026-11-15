@@ -17,6 +17,8 @@ export const router = createBrowserRouter([
     children: [
       { path: paths.home, lazy: page(() => import('./routes/home')) },
       { path: paths.chat, lazy: page(() => import('./routes/chat')) },
+      // Pattern for paths.chatThread(id).
+      { path: '/chat/:id', lazy: page(() => import('./routes/chat/thread')) },
       { path: paths.history, lazy: page(() => import('./routes/history')) },
       { path: paths.earnings, lazy: page(() => import('./routes/earnings')) },
       { path: paths.profile, lazy: page(() => import('./routes/profile')) },

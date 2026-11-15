@@ -9,10 +9,10 @@ import { TextAreaField } from '@/components/ui/textarea-field'
 import { useNow } from '@/hooks/use-now'
 import { ApiError } from '@/lib/api-client'
 import { genericErrorMessage, useFieldErrors } from '@/lib/form-errors'
-import { shrinkImage } from '@/lib/image'
+import { photoErrorMessage, shrinkImage } from '@/lib/image'
 import type { BookingListItem } from '@/types/api'
 import { useEndBooking } from '../api'
-import { type EndWalkValues, endPhotoErrorMessage, endWalkSchema, isEndingEarly } from '../end-walk'
+import { type EndWalkValues, endWalkSchema, isEndingEarly } from '../end-walk'
 
 // A walk in progress, for its walker: End walk, which asks for a photo (ST07).
 // How far along it is shows separately (WalkProgress). Ending early is allowed; the walker is only
@@ -90,7 +90,7 @@ function EndWalkForm({
       setPhoto(shrunk)
       setPreview(URL.createObjectURL(shrunk))
     } catch (err) {
-      setPhotoError(endPhotoErrorMessage(err) ?? genericErrorMessage(err))
+      setPhotoError(photoErrorMessage(err) ?? genericErrorMessage(err))
     } finally {
       setPreparing(false)
     }
@@ -125,7 +125,7 @@ function EndWalkForm({
         void mutate('/bookings')
         return
       }
-      const photoMessage = endPhotoErrorMessage(error)
+      const photoMessage = photoErrorMessage(error)
       if (photoMessage) {
         setPhotoError(photoMessage)
         return

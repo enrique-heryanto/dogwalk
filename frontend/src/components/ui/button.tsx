@@ -10,10 +10,12 @@ const base =
   'flex items-center justify-center gap-2 rounded-pill font-bold motion-safe:transition-colors disabled:cursor-not-allowed disabled:not-aria-busy:opacity-50 disabled:not-aria-busy:shadow-none'
 
 // md: the handoff's full-size button. sm: compact, for an action inside a
-// card; its drop-shadow is halved to match.
+// card; its drop-shadow is halved to match. icon: a round 44px button holding
+// only an icon (give it an aria-label).
 const sizes = {
   md: 'h-button text-button',
   sm: 'h-button-sm px-4 text-sm',
+  icon: 'size-icon-button shrink-0',
 }
 
 type ButtonSize = keyof typeof sizes
@@ -34,8 +36,8 @@ type ButtonVariant = keyof typeof variants
 
 // The raised variants' drop-shadow, per size.
 const shadows: Partial<Record<ButtonVariant, Record<ButtonSize, string>>> = {
-  primary: { md: 'shadow-button', sm: 'shadow-button-sm' },
-  'primary-on-dark': { md: 'shadow-button-on-dark', sm: 'shadow-button-on-dark-sm' },
+  primary: { md: 'shadow-button', sm: 'shadow-button-sm', icon: 'shadow-button-sm' },
+  'primary-on-dark': { md: 'shadow-button-on-dark', sm: 'shadow-button-on-dark-sm', icon: 'shadow-button-on-dark-sm' },
 }
 
 const buttonClass = (variant: ButtonVariant, size: ButtonSize, className?: string) =>
