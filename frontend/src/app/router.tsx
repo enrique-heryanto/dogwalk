@@ -16,6 +16,7 @@ export const router = createBrowserRouter([
     Component: SignedInShell,
     children: [
       { path: paths.home, lazy: page(() => import('./routes/home')) },
+      { path: paths.chat, lazy: page(() => import('./routes/chat')) },
       { path: paths.history, lazy: page(() => import('./routes/history')) },
       { path: paths.earnings, lazy: page(() => import('./routes/earnings')) },
       { path: paths.profile, lazy: page(() => import('./routes/profile')) },

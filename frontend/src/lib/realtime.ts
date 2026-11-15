@@ -1,13 +1,12 @@
 import { createContext, useContext, useEffect, useEffectEvent } from 'react'
+import type { Message } from '@/types/api'
 
 // Payload of each server event by name (the SSE `event:` field), pushed over
 // the one stream app/realtime-provider.tsx keeps open while signed in.
 // Mirrors the server's list in internal/realtime/doc.go. Payload types live
 // in types/api.ts with the other API entities.
 export type RealtimeEvents = {
-  // Typed when chat lands: its Message type goes in types/api.ts and
-  // replaces unknown here.
-  'chat.message': unknown
+  'chat.message': Message
 }
 
 export type RealtimeListener = (data: unknown) => void

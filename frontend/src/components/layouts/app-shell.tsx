@@ -2,8 +2,6 @@ import { History, House, MessageCircle } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { paths } from '@/config/paths'
 
-// Chat is a planned route: it shows the not-found page until it lands in
-// app/router.tsx.
 const navItems = [
   { to: paths.home, label: 'Home', icon: House },
   { to: paths.chat, label: 'Chat', icon: MessageCircle },

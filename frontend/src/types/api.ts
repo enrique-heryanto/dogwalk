@@ -327,3 +327,36 @@ export type Earnings = {
   earnings: Earning[]
   next_cursor: number | null
 }
+
+// A chat message (GET /bookings/:id/messages, POST /bookings/:id/messages) and
+// the payload of the chat.message event. Text, a photo, or both; image_url is
+// relative to the API host. read_at is null until the recipient reads it.
+export type Message = {
+  id: number
+  booking_id: number
+  sender_id: number
+  body: string | null
+  image_url: string | null
+  sent_at: string
+  read_at: string | null
+}
+
+// GET /chats item: one booking's thread as the caller sees it. counterpart is
+// the other party; last_message is null before anyone writes. activity_at is
+// the last message's time, else when the booking was paid.
+export type Chat = {
+  booking: Pick<Booking, 'id' | 'code' | 'status' | 'scheduled_at'>
+  counterpart: PersonSummary
+  dog: PersonSummary
+  last_message: Message | null
+  unread_count: number
+  activity_at: string
+}
+
+// GET /chats: one page of the caller's open chats, latest activity first.
+// Pass next_cursor (opaque) as ?before= for the next page; it's null on the
+// last one.
+export type ChatPage = {
+  chats: Chat[]
+  next_cursor: string | null
+}
