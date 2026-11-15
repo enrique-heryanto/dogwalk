@@ -7,7 +7,7 @@ noted.
 There are no account roles. Every account can book walks as a pet owner, and
 is a walker if it has a [walker profile](#4-walker-profile-mewalker-profile).
 Where an action belongs to one side of a booking (pay: its owner;
-accept/reject/start/owner-missing/end: its walker; cancel: either), that's
+accept/reject/start/owner-missing/end: its walker; cancel and chat: either), that's
 decided by the booking's `owner_id` / `walker_id`, and anyone else gets
 `404 booking_not_found`.
 
@@ -47,6 +47,11 @@ decided by the booking's `owner_id` / `walker_id`, and anyone else gets
 | POST | `/bookings/:id/reviews` | cookie | 201 |
 | GET | `/users/:id/reviews` | cookie | 200 |
 | GET | `/dogs/:id/reviews` | cookie | 200 |
+| POST | `/bookings/:id/messages` | cookie | 201 |
+| GET | `/bookings/:id/messages` | cookie | 200 |
+| GET | `/chats` | cookie | 200 |
+| GET | `/chats/unread` | cookie | 200 |
+| GET | `/events` (SSE stream) | cookie | 200 |
 | POST | `/webhooks/payments/:provider` | signature | 200 |
 | GET | `/uploads/*` (no `/api/v1`) | – | 200 |
 
@@ -1534,7 +1539,212 @@ Paging (`limit`, `before`) and `summary` work the same as
 
 ---
 
-## 10. Payment webhook (server-to-server)
+## 10. Chat
+
+One thread per booking. Its only members are the booking's `owner_id` and
+`walker_id`; anyone else gets `404 booking_not_found`. A message's recipient
+is whichever of the two didn't send it.
+
+A chat is **open** (takes new messages) while the booking is `pending`,
+`confirmed` or `in_progress`, and for **1 hour** after the walk ends
+(`ended_at`) or a paid booking is cancelled (`cancelled_at`). An unpaid
+booking never has a chat. After that the thread is read-only: it can still
+be read, not sent to.
+
+Each sent message is also pushed to both parties (the sender too, for their
+other tabs) as a [`chat.message`](#11-realtime-events-get-events) event.
+
+### Message object
+
+```json
+{
+  "id": 7,
+  "booking_id": 42,
+  "sender_id": 3,
+  "body": "On my way!",
+  "image_url": "/uploads/chat-photos/<hex>.jpg",
+  "sent_at": "2026-10-14T08:55:00Z",
+  "read_at": null
+}
+```
+
+- `body` and `image_url` are each nullable, never both `null`.
+- `image_url` is relative to the API host, like `avatar_url`.
+- `read_at` is `null` until the recipient reads it. Nothing marks messages
+  read yet, so today it's always `null` and unread counts only grow until the
+  chat closes.
+
+### POST `/bookings/:id/messages` — either party
+
+Sends a message (ST09, ST10): text, one photo, or both.
+
+**Request** — `multipart/form-data`, whole body ≤ 5 MB
+
+| Field | Type | Rules |
+|---|---|---|
+| `body` | string | optional, max 2000 chars; trimmed, and blank counts as absent |
+| `photo` | file | optional; JPEG, PNG or WebP, detected from the bytes |
+
+At least one of `body` / `photo` is required.
+
+**201 Created** → `{ "data": <Message> }`
+
+| Status | `code` | When (in the order they're checked) |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 422 | `photo_too_large` | Body over 5 MB |
+| 400 | `malformed_request` | Not a valid multipart form |
+| 422 | `validation_failed` | `body` over 2000 chars |
+| 422 | `message_empty` | No `photo` and `body` missing or blank |
+| 422 | `photo_empty`, `photo_unsupported_type` | Empty file, or not JPEG/PNG/WebP |
+| 404 | `booking_not_found` | |
+| 409 | `chat_closed` | Chat isn't open (see above) |
+| 500 | `message_send_failed`, `photo_read_failed`, `photo_store_failed` | |
+
+### GET `/bookings/:id/messages` — either party
+
+A booking's thread, newest first (by `id`), a page at a time. Works after
+the chat has closed.
+
+**Query**
+
+| Param | Rules |
+|---|---|
+| `limit` | optional, 1–50; omitted or `0` means 20 |
+| `before` | optional, the previous page's `next_cursor` (a message `id`) |
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "messages": [<Message>, ...],
+    "next_cursor": 7
+  }
+}
+```
+
+`messages` is `[]` when empty. `next_cursor` is `null` on the last page;
+otherwise an integer to pass back as `before`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `malformed_request` | Non-integer `limit`/`before` |
+| 401 | `unauthenticated` | |
+| 404 | `booking_not_found` | |
+| 422 | `validation_failed` | `limit` out of range, `before` ≤ 0 |
+| 500 | `message_list_failed` | |
+
+### GET `/chats`
+
+The caller's **open** chats, from both sides, latest activity first. Activity
+is the last message's `sent_at`, else when the booking was paid. A chat that
+gets a message while paging jumps above the cursor; the client sees it via
+`chat.message` or by reloading the first page.
+
+**Query**
+
+| Param | Rules |
+|---|---|
+| `limit` | optional, 1–50; omitted or `0` means 20 |
+| `before` | optional, the previous page's `next_cursor`, passed back untouched |
+
+**200 OK**
+
+```json
+{
+  "data": {
+    "chats": [
+      {
+        "booking": {
+          "id": 42,
+          "code": "DOREMIFA",
+          "status": "confirmed",
+          "scheduled_at": "2026-10-14T09:00:00Z"
+        },
+        "counterpart": { "id": 9, "name": "Budi", "avatar_url": null },
+        "dog": { "id": 5, "name": "Mochi", "avatar_url": "/uploads/avatars/<hex>.jpg" },
+        "last_message": <Message | null>,
+        "unread_count": 2,
+        "activity_at": "2026-10-14T08:55:00Z"
+      }
+    ],
+    "next_cursor": "MjAyNi0xMC0xNFQwODo1NTowMFp8NDI"
+  }
+}
+```
+
+- `counterpart` is the other party of the booking (the walker if the caller
+  owns it, else the owner).
+- `dog` is listed even if it was deleted since.
+- `last_message` is `null` when nobody has written yet.
+- `unread_count` counts the counterpart's messages with `read_at: null`.
+- `chats` is `[]` when empty. `next_cursor` is `null` on the last page;
+  otherwise opaque and URL-safe, like `GET /bookings/past`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_cursor` | `before` isn't a `next_cursor` this API returned |
+| 400 | `malformed_request` | Non-integer `limit` |
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | `limit` out of range |
+| 500 | `chat_list_failed` | |
+
+### GET `/chats/unread`
+
+Total unread messages across the caller's open chats (the sum of
+`GET /chats`' `unread_count`), for the Chat tab badge.
+
+**200 OK** → `{ "data": { "count": 3 } }`
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 500 | `unread_count_failed` | |
+
+---
+
+## 11. Realtime events (`GET /events`)
+
+### GET `/events`
+
+A [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events)
+stream of the caller's events. Cookie auth like every other route (no
+`?token=`): `new EventSource(url, { withCredentials: true })`. Open **one**
+per signed-in user; it carries every event type. The client never sends over
+it, only over REST.
+
+**200 OK**, `Content-Type: text/event-stream`, held open. Frames:
+
+```text
+: connected
+
+event: chat.message
+data: {"id":7,"booking_id":42,"sender_id":3,"body":"On my way!","image_url":null,"sent_at":"2026-10-14T08:55:00Z","read_at":null}
+
+: ping
+```
+
+- `: connected` is sent right away (so `onopen` fires), `: ping` every 25 s
+  while idle. Both are SSE comments; `EventSource` ignores them.
+- `data` is the bare payload, no `{ "data": ... }` envelope.
+- No event ids and no replay. Events missed while disconnected are gone:
+  **refetch over REST on every (re)connect**. Events are never the only copy
+  of state.
+- The server closes a stream that falls too far behind; `EventSource`
+  reconnects on its own.
+
+| `event` | `data` | Sent to |
+|---|---|---|
+| `chat.message` | [Message](#message-object) | The booking's owner and walker, including the sender |
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | Normal JSON error envelope, no stream |
+
+---
+
+## 12. Payment webhook (server-to-server)
 
 ### POST `/webhooks/payments/:provider`
 
@@ -1567,7 +1777,7 @@ by the provider's signature. Only `stripe` is registered today
 
 ---
 
-## 11. Static files
+## 13. Static files
 
 ### GET `/uploads/<path>`
 
@@ -1580,18 +1790,18 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 | `code` | Status | Endpoints |
 |---|---|---|
-| `malformed_request` | 400 | Any JSON or multipart body route, review, past bookings and earnings list query, walker search |
+| `malformed_request` | 400 | Any JSON or multipart body route, review, past bookings, earnings, chat and message list query, walker search |
 | `webhook_too_large` | 400 | Webhook |
 | `malformed_webhook` | 400 | Webhook |
 | `invalid_signature` | 400 | Webhook |
 | `unauthenticated` | 401 | Every authenticated route |
-| `invalid_cursor` | 400 | Past bookings list |
+| `invalid_cursor` | 400 | Past bookings list, chat list |
 | `invalid_credentials` | 401 | Login |
 | `route_not_found` | 404 | Any unregistered path/method, missing `/uploads/` file |
 | `profile_not_found` | 404 | `/me*` |
 | `walker_profile_not_found` | 404 | `GET`/`PUT /me/walker-profile`, `PUT /me/walker-profile/accepting-bookings` |
 | `dog_not_found` | 404 | `/dogs/:id*` (incl. `GET /dogs/:id/reviews`), booking create, walker search |
-| `booking_not_found` | 404 | `/bookings/:id*` |
+| `booking_not_found` | 404 | `/bookings/:id*` (incl. messages) |
 | `user_not_found` | 404 | `GET /users/:id`, `GET /users/:id/reviews` |
 | `walker_not_found` | 404 | Booking create |
 | `payment_provider_not_found` | 404 | Webhook |
@@ -1622,7 +1832,8 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `report_window_closed` | 409 | Owner-missing |
 | `booking_not_endable` | 409 | End |
 | `early_end_reason_required` | 409 | End |
-| `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review lists, walker search) (has `details`) |
+| `chat_closed` | 409 | Send message |
+| `validation_failed` | 422 | Any JSON body route, plus query-validated routes (review, chat and message lists, walker search) (has `details`) |
 | `self_booking` | 422 | Booking create |
 | `invalid_schedule` | 422 | Booking create, walker search |
 | `location_incomplete` | 422 | `PUT /me` |
@@ -1631,7 +1842,8 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `avatar_empty` | 422 | Avatar uploads |
 | `avatar_unsupported_type` | 422 | Avatar uploads |
 | `photo_required` | 422 | End walk |
-| `photo_too_large` | 422 | End walk |
-| `photo_empty` | 422 | End walk |
-| `photo_unsupported_type` | 422 | End walk |
+| `photo_too_large` | 422 | End walk, send message |
+| `photo_empty` | 422 | End walk, send message |
+| `photo_unsupported_type` | 422 | End walk, send message |
+| `message_empty` | 422 | Send message |
 | `*_failed` | 500 | Server-side failure; the prefix names the step |
