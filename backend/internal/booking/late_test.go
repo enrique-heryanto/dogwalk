@@ -20,6 +20,8 @@ func TestOwnerRefundLate(t *testing.T) {
 		{"after scheduled_at, not late yet", confirmed, sched.Add(lateAfter - time.Second), 25_000},
 		{"late by the clock, not flagged yet", confirmed, sched.Add(lateAfter), 50_000},
 		{"flagged late", Booking{Status: StatusConfirmed, ScheduledAt: sched, TotalPrice: 50_000, IsLate: true}, sched.Add(time.Minute), 50_000},
+		{"pending, inside the window", Booking{Status: StatusPending, ScheduledAt: sched, DurationMinutes: 60, TotalPrice: 50_000}, sched.Add(-time.Hour), 50_000},
+		{"owner reported missing, past late", Booking{Status: StatusConfirmed, ScheduledAt: sched, DurationMinutes: 60, TotalPrice: 50_000, OwnerMissingAt: &sched}, sched.Add(lateAfter + time.Hour), 25_000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
