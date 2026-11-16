@@ -382,3 +382,8 @@ export type ChatPage = {
 export type UnreadCount = {
   count: number
 }
+
+// GET /push/vapid-public-key: pushManager.subscribe()'s applicationServerKey.
+export type VapidPublicKey = {
+  public_key: string
+}

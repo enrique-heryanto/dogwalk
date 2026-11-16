@@ -1,6 +1,7 @@
 import { useSWRConfig } from 'swr'
 import useSWRMutation from 'swr/mutation'
 import { api } from '@/lib/api-client'
+import { unsubscribeFromPush } from '@/lib/push'
 import type { AuthUser } from '@/types/api'
 
 export type LoginBody = {
@@ -30,13 +31,20 @@ export function useRegister() {
   )
 }
 
-// Expires the cookie server-side (JS can't touch an HttpOnly cookie), then
-// drops every cached response so the next account to sign in on this tab
-// never sees the previous one's data. revalidate: false, or the pages still
-// mounted would refetch and get a 401.
+// Turns off this browser's push notifications first (while the session can
+// still delete the subscription), so a shared browser never gets the previous
+// account's notifications; that never blocks signing out. Then expires the
+// cookie server-side (JS can't touch an HttpOnly cookie) and drops every
+// cached response so the next account to sign in on this tab never sees the
+// previous one's data. revalidate: false, or the pages still mounted would
+// refetch and get a 401.
 export function useLogout() {
   const { mutate } = useSWRConfig()
-  return useSWRMutation('/auth/logout', (path: string) => api.post<void>(path), {
+  const logout = async (path: string) => {
+    await unsubscribeFromPush().catch(() => {})
+    return api.post<void>(path)
+  }
+  return useSWRMutation('/auth/logout', logout, {
     onSuccess: () => void mutate(() => true, undefined, { revalidate: false }),
   })
 }

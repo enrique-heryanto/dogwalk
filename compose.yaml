@@ -23,6 +23,10 @@ x-backend-env: &backend-env
   STRIPE_PRODUCT_ID: prod_dogwalk
   STRIPE_CURRENCY: idr
   STRIPE_SIMULATE_REFUNDS: "true"
+  # Dev-only Web Push pair (same as backend/.env.example); never reuse in production.
+  VAPID_PUBLIC_KEY: BIIx6TIKaz6XLjLkto7IrUviR6hoUAMgoNv2whD2GPggFfloEk762tlJjAXodSwVMJ5vAmPGJJQ_rfrw_tbAO5U
+  VAPID_PRIVATE_KEY: TvVz5VPIDRcw2MAGTYedJbdRJC7jCOM9uiohvkHW8DA
+  VAPID_SUBJECT: mailto:dev@example.com
 
 services:
   db:

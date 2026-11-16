@@ -15,17 +15,25 @@ type SubscriptionService interface {
 }
 
 type Handler struct {
-	service SubscriptionService
+	service        SubscriptionService
+	vapidPublicKey string
 }
 
-func NewHandler(service SubscriptionService) *Handler {
-	return &Handler{service: service}
+// vapidPublicKey is served to browsers as pushManager.subscribe()'s
+// applicationServerKey, so the frontend never keeps its own copy to drift.
+func NewHandler(service SubscriptionService, vapidPublicKey string) *Handler {
+	return &Handler{service: service, vapidPublicKey: vapidPublicKey}
 }
 
 // RegisterRoutes expects an authenticated group.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/push-subscriptions", h.Subscribe)
 	rg.DELETE("/push-subscriptions", h.Unsubscribe)
+	rg.GET("/push/vapid-public-key", h.VAPIDPublicKey)
+}
+
+func (h *Handler) VAPIDPublicKey(c *gin.Context) {
+	httpx.OK(c, VAPIDPublicKeyResponse{PublicKey: h.vapidPublicKey})
 }
 
 func (h *Handler) Subscribe(c *gin.Context) {

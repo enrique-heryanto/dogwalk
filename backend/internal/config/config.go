@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"crypto/ecdh"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"strconv"
@@ -23,6 +26,16 @@ type Config struct {
 	// cross-origin (comma-separated CORS_ORIGINS). Empty: same-origin only.
 	CORSOrigins []string
 	Stripe      StripeConfig
+	VAPID       VAPIDConfig
+}
+
+// VAPIDConfig is the Web Push sender identity (internal/notification). Every
+// stored push subscription is bound to PublicKey, so changing the pair breaks
+// them all until each browser subscribes again.
+type VAPIDConfig struct {
+	PublicKey  string // base64url, 65-byte uncompressed P-256 point; handed to browsers
+	PrivateKey string // base64url, 32-byte P-256 scalar; never leaves the server
+	Subject    string // mailto: or https: contact the push services can reach
 }
 
 type StripeConfig struct {
@@ -54,6 +67,11 @@ func Load() (Config, error) {
 			ProductID:     os.Getenv("STRIPE_PRODUCT_ID"),
 			Currency:      getEnv("STRIPE_CURRENCY", "idr"),
 		},
+		VAPID: VAPIDConfig{
+			PublicKey:  os.Getenv("VAPID_PUBLIC_KEY"),
+			PrivateKey: os.Getenv("VAPID_PRIVATE_KEY"),
+			Subject:    os.Getenv("VAPID_SUBJECT"),
+		},
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -76,6 +94,9 @@ func Load() (Config, error) {
 		"STRIPE_SECRET_KEY":     cfg.Stripe.SecretKey,
 		"STRIPE_WEBHOOK_SECRET": cfg.Stripe.WebhookSecret,
 		"STRIPE_PRODUCT_ID":     cfg.Stripe.ProductID,
+		"VAPID_PUBLIC_KEY":      cfg.VAPID.PublicKey,
+		"VAPID_PRIVATE_KEY":     cfg.VAPID.PrivateKey,
+		"VAPID_SUBJECT":         cfg.VAPID.Subject,
 	} {
 		if v == "" {
 			return Config{}, fmt.Errorf("%s is required", key)
@@ -88,7 +109,35 @@ func Load() (Config, error) {
 	}
 	cfg.Stripe.SimulateRefunds = simulateRefunds
 
+	if err := cfg.VAPID.validate(); err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
+}
+
+// validate catches a mistyped or mismatched key pair at startup; otherwise
+// every push would fail later with a 403 from the push service.
+func (v VAPIDConfig) validate() error {
+	if !strings.HasPrefix(v.Subject, "mailto:") && !strings.HasPrefix(v.Subject, "https://") {
+		return fmt.Errorf("VAPID_SUBJECT must start with mailto: or https://")
+	}
+	pub, err := base64.RawURLEncoding.DecodeString(v.PublicKey)
+	if err != nil {
+		return fmt.Errorf("invalid VAPID_PUBLIC_KEY: %w", err)
+	}
+	privBytes, err := base64.RawURLEncoding.DecodeString(v.PrivateKey)
+	if err != nil {
+		return fmt.Errorf("invalid VAPID_PRIVATE_KEY: %w", err)
+	}
+	priv, err := ecdh.P256().NewPrivateKey(privBytes)
+	if err != nil {
+		return fmt.Errorf("invalid VAPID_PRIVATE_KEY: %w", err)
+	}
+	if !bytes.Equal(priv.PublicKey().Bytes(), pub) {
+		return fmt.Errorf("VAPID_PUBLIC_KEY does not match VAPID_PRIVATE_KEY")
+	}
+	return nil
 }
 
 func (c Config) Addr() string {

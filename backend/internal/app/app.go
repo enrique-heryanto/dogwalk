@@ -115,7 +115,7 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	earning.NewHandler(s.Earning).RegisterRoutes(authed)
 	review.NewHandler(s.Review).RegisterRoutes(authed)
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
-	notification.NewHandler(s.Notification).RegisterRoutes(authed)
+	notification.NewHandler(s.Notification, cfg.VAPID.PublicKey).RegisterRoutes(authed)
 	realtime.NewHandler(broker).RegisterRoutes(authed)
 	// Chat is API-only: it pushes through the broker, which the worker doesn't run.
 	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, clock.Real{})

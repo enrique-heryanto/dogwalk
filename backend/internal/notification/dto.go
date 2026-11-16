@@ -13,3 +13,7 @@ type SubscribeRequest struct {
 type UnsubscribeRequest struct {
 	Endpoint string `json:"endpoint" binding:"required,max=2048"`
 }
+
+type VAPIDPublicKeyResponse struct {
+	PublicKey string `json:"public_key"`
+}

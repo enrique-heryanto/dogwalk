@@ -52,6 +52,9 @@ decided by the booking's `owner_id` / `walker_id`, and anyone else gets
 | GET | `/chats` | cookie | 200 |
 | GET | `/chats/unread` | cookie | 200 |
 | GET | `/events` (SSE stream) | cookie | 200 |
+| GET | `/push/vapid-public-key` | cookie | 200 |
+| POST | `/push-subscriptions` | cookie | 204 |
+| DELETE | `/push-subscriptions` | cookie | 204 |
 | POST | `/webhooks/payments/:provider` | signature | 200 |
 | GET | `/uploads/*` (no `/api/v1`) | – | 200 |
 
@@ -1786,6 +1789,74 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 
 ---
 
+## 14. Push notifications (Web Push)
+
+Notifications reach the browser through its push service, even with the app
+closed; there's no in-app notification list. A browser subscribes once with
+`pushManager.subscribe()` and registers the result here. One row per browser:
+registering an endpoint that already exists moves it to the caller.
+
+### GET `/push/vapid-public-key`
+
+**200 OK** → `{ "data": { "public_key": "BNc..." } }`: the server's VAPID public
+key (unpadded base64url), passed to `pushManager.subscribe()` as
+`applicationServerKey`.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+
+### POST `/push-subscriptions`
+
+Body: the browser's `PushSubscription.toJSON()`, as-is (other fields such as
+`expirationTime` are ignored).
+
+```json
+{
+  "endpoint": "https://fcm.googleapis.com/fcm/send/dXk3...",
+  "keys": { "p256dh": "BOr...", "auth": "k8J..." }
+}
+```
+
+| Field | Rules |
+|---|---|
+| `endpoint` | required, URL, ≤ 2048 chars, `https://` on a known push service (Chrome/FCM, Firefox, Safari, Edge/WNS) |
+| `keys.p256dh` | required, unpadded base64url, ≤ 200 chars |
+| `keys.auth` | required, unpadded base64url, ≤ 100 chars |
+
+**204 No Content**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | field rules above |
+| 422 | `unsupported_push_service` | endpoint isn't a known push service |
+| 500 | `push_subscribe_failed` | |
+
+### DELETE `/push-subscriptions`
+
+Call on logout, before the session ends. Removes the caller's own row for this
+endpoint; idempotent, and never says whether the endpoint existed.
+
+Body: `{ "endpoint": "https://fcm.googleapis.com/fcm/send/dXk3..." }`
+
+**204 No Content**
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | |
+| 422 | `validation_failed` | `endpoint` missing |
+| 500 | `push_unsubscribe_failed` | |
+
+### Push payload (to the service worker)
+
+Not built yet (sending comes with the push worker). The service worker
+(`frontend/public/sw.js`) expects JSON `{ "title", "body", "url", "tag" }`:
+`url` is a same-origin path opened on click, `tag` (e.g. `booking-12`) collapses
+repeated notifications for one booking into one.
+
+---
+
 ## Appendix: all error codes
 
 | `code` | Status | Endpoints |
@@ -1846,4 +1917,5 @@ auth. Build image URLs as `<API host>` + `avatar_url`.
 | `photo_empty` | 422 | End walk, send message |
 | `photo_unsupported_type` | 422 | End walk, send message |
 | `message_empty` | 422 | Send message |
+| `unsupported_push_service` | 422 | Push subscribe |
 | `*_failed` | 500 | Server-side failure; the prefix names the step |

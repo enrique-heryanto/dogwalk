@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useLocation } from 'react-router'
 import { AppShell } from '@/components/layouts/app-shell'
 import { paths } from '@/config/paths'
@@ -6,6 +7,7 @@ import { toReviewCount } from '@/features/bookings/status'
 import { useUnreadCount } from '@/features/chat/api'
 import { useMe } from '@/features/profile/api'
 import { usePageVisible } from '@/hooks/use-page-visible'
+import { syncPushSubscription } from '@/lib/push'
 import { useRealtimeEvent } from '@/lib/realtime'
 import { RealtimeProvider } from './realtime-provider'
 
@@ -13,6 +15,9 @@ import { RealtimeProvider } from './realtime-provider'
 // (shared code) can't fetch itself. While loading, or on an error, there's no
 // count; the pages handle their own errors and redirects.
 export function SignedInShell() {
+  // Best effort: a failure only means pushes may not arrive until the next load.
+  useEffect(() => void syncPushSubscription().catch(() => {}), [])
+
   return (
     <RealtimeProvider>
       <Shell />

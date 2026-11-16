@@ -21,4 +21,5 @@
 //
 //	POST   /api/v1/push-subscriptions  body = PushSubscription.toJSON()  -> 204
 //	DELETE /api/v1/push-subscriptions  body = {"endpoint": ...}          -> 204 (idempotent; call on logout)
+//	GET    /api/v1/push/vapid-public-key                                 -> {"public_key": ...}, subscribe()'s applicationServerKey
 package notification
