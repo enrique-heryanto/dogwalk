@@ -222,9 +222,9 @@ func (s *Service) ListMessages(ctx context.Context, p ListMessagesParams) (Messa
 }
 
 // MarkRead marks the other party's messages up to p.UpTo as read by the
-// caller. It works on a closed chat too, since that can still be read. Only
-// the other party gets chat.read: the caller already knows from the
-// response, and their other tabs catch up when they refetch.
+// caller. It works on a closed chat too, since that can still be read.
+// chat.read goes to both parties, like chat.message: the sender for their
+// ticks, the reader for their other tabs' unread counts.
 func (s *Service) MarkRead(ctx context.Context, p MarkReadParams) error {
 	b, err := s.repo.GetBooking(ctx, p.BookingID, p.UserID)
 	if err != nil {
@@ -243,13 +243,11 @@ func (s *Service) MarkRead(ctx context.Context, p MarkReadParams) error {
 		return nil
 	}
 
-	sender := b.OwnerID
-	if sender == p.UserID {
-		sender = b.WalkerID
-	}
-	data := ReadEvent{BookingID: b.ID, UpTo: p.UpTo, ReadAt: now}
-	if err := s.publisher.Publish(ctx, sender, eventRead, data); err != nil {
-		log.Printf("chat: push read of booking %d to user %d failed: %v", b.ID, sender, err)
+	data := ReadEvent{BookingID: b.ID, ReaderID: p.UserID, UpTo: p.UpTo, ReadAt: now}
+	for _, userID := range []int64{b.OwnerID, b.WalkerID} {
+		if err := s.publisher.Publish(ctx, userID, eventRead, data); err != nil {
+			log.Printf("chat: push read of booking %d to user %d failed: %v", b.ID, userID, err)
+		}
 	}
 	return nil
 }

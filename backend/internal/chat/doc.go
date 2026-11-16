@@ -30,9 +30,9 @@
 // POST /bookings/:id/messages/read {up_to} marks the other party's unread
 // messages with id <= up_to as read in one UPDATE: reading the newest
 // message implies reading everything before it, so the client sends only
-// that one id. When it marks any, the other party (the sender) gets a
-// chat.read event {booking_id, up_to, read_at}. The caller doesn't; the
-// 204 already tells them.
+// that one id. When it marks any, both parties get a chat.read event
+// {booking_id, reader_id, up_to, read_at}, like chat.message: the sender for
+// their read ticks, the reader for their other tabs' unread counts.
 //
 // Routes: POST /api/v1/bookings/:id/messages, GET /api/v1/bookings/:id/messages,
 // POST /api/v1/bookings/:id/messages/read, GET /api/v1/chats,

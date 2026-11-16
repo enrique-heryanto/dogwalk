@@ -46,10 +46,11 @@ type MarkReadRequest struct {
 	UpTo int64 `json:"up_to" binding:"required,gt=0"`
 }
 
-// ReadEvent is the data of the chat.read event, pushed only to the other
-// party: their messages in BookingID with id <= UpTo are now read.
+// ReadEvent is the data of the chat.read event, pushed to both parties:
+// ReaderID has read the other party's messages in BookingID with id <= UpTo.
 type ReadEvent struct {
 	BookingID int64     `json:"booking_id"`
+	ReaderID  int64     `json:"reader_id"`
 	UpTo      int64     `json:"up_to"`
 	ReadAt    time.Time `json:"read_at"`
 }
