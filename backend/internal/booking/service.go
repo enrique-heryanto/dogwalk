@@ -406,6 +406,10 @@ func (s *Service) ConfirmPayment(ctx context.Context, bookingID, paymentID int64
 		if err := s.payments.Refund(ctx, b.ID, b.TotalPrice, now); err != nil {
 			return err
 		}
+		b.RefundAmount = &b.TotalPrice
+		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
+			return err
+		}
 		refunded = true
 		return nil
 	})
@@ -728,6 +732,7 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 
 		b.Status = StatusRejected
 		b.RespondedAt = &now
+		b.RefundAmount = &b.TotalPrice
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
 		}
@@ -1003,6 +1008,7 @@ func (s *Service) ExpirePending(ctx context.Context) (int, error) {
 			}
 
 			b.Status = StatusExpired
+			b.RefundAmount = &b.TotalPrice
 			if _, err := s.repo.UpdateState(ctx, b); err != nil {
 				return err
 			}
