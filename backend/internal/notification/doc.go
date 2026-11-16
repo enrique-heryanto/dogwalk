@@ -12,10 +12,22 @@
 // isPushServiceEndpoint): the push worker POSTs to every stored endpoint, so
 // an arbitrary URL would be an SSRF hole.
 //
-// Notify is still a stub that only logs; sending (VAPID, asynq worker) comes
-// next. Types: booking_request (to the walker, fires only once the booking is
-// paid), booking_accepted, booking_rejected, booking_expired,
-// booking_cancelled, walk_started, walk_late, walk_completed.
+// Sending: Notify (booking.Notifier, chat.Notifier; called from either
+// process) lists the user's subscriptions and enqueues one asynq task
+// (TaskPushSend) per subscription, so a retry never re-sends to a browser that
+// already got it. cmd/worker runs ProcessPush, which reloads the row (skips
+// it if it's gone or now belongs to another user), signs with the VAPID key
+// pair, encrypts to the browser's keys and POSTs to the endpoint:
+//
+//	2xx                  done
+//	404 / 410            subscription expired: row deleted, done
+//	429 / 5xx / network  retried (up to pushMaxRetry, never past pushTTL)
+//	other 4xx            our request is wrong: logged, not retried
+//
+// Everything is best-effort: the booking or message is already saved, and a
+// push only points at it. Payload: Message {title, body, url, tag}, shown by
+// the frontend's public/sw.js; the title comes from the kind (titles), url
+// links the booking or the chat thread.
 //
 // Routes (authed):
 //

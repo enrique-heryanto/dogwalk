@@ -6,7 +6,7 @@ Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Con
 
 ```
 cmd/api          HTTP process (REST + SSE)
-cmd/worker       scheduler process (deadline/expiry jobs)
+cmd/worker       background process (deadline/expiry jobs + asynq push notification tasks)
 internal/config  env -> typed Config
 internal/app     composition root: wires repos -> services -> handlers, routes, realtime broker, jobs
 internal/server  gin.Engine, /api/v1, /healthz
@@ -34,7 +34,9 @@ Both are thin: they do nothing except call, in order, `config.Load` -> `postgres
   which skips HTTP handlers and the realtime broker) and runs the jobs `app.Jobs` lists, on a timer
   (`internal/worker`). Exactly one instance of this process should run. Today that's the
   two booking expiry jobs: unpaid bookings past their payment window (closes the checkout)
-  and paid bookings the walker didn't answer in time (refunds).
+  and paid bookings the walker didn't answer in time (refunds). It also runs the asynq
+  server that consumes push notification tasks (`app.TaskHandlers`); either process
+  enqueues them through `notification.Service.Notify`.
 
 ### `internal/config`
 
@@ -110,7 +112,9 @@ Replacing Redis (an in-memory broker, NATS, …) means a new struct with the sam
 
 ### `internal/platform/redis`
 
-`Connect` parses `REDIS_URL` and pings, so a bad URL or a down Redis fails startup.
+`Connect` parses `REDIS_URL` and pings, so a bad URL or a down Redis fails startup. The
+same client carries realtime events (`cmd/api`) and the asynq push notification queue
+(both processes; asynq shares the pool and never closes it).
 
 ### `internal/worker`
 
@@ -331,7 +335,7 @@ docker compose down -v                        # also wipes the DB and uploads vo
 ```
 
 - Backend env is set in `compose.yaml` (`x-backend-env`), not read from `backend/.env`.
-- Host ports default to 80 (gateway) / 8080 / 4000 / 5433. Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT` (e.g. when the non-Docker stack is running).
+- Host ports default to 80 (gateway) / 8080 / 4000 / 5433 / 8090 (asynqmon, the push queue's web UI, localhost only). Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT`, `ASYNQMON_PORT` (e.g. when the non-Docker stack is running).
 - The emulator seed for Docker is `dogwalk/stripe-emulator/emulate.config.yaml`. Its webhook targets `http://api:8080`.
 
 ## Payments

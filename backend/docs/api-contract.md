@@ -1850,10 +1850,12 @@ Body: `{ "endpoint": "https://fcm.googleapis.com/fcm/send/dXk3..." }`
 
 ### Push payload (to the service worker)
 
-Not built yet (sending comes with the push worker). The service worker
-(`frontend/public/sw.js`) expects JSON `{ "title", "body", "url", "tag" }`:
-`url` is a same-origin path opened on click, `tag` (e.g. `booking-12`) collapses
-repeated notifications for one booking into one.
+Sent by cmd/worker for booking lifecycle events and chat messages (to the
+recipient only), to every browser the user turned notifications on in. The
+service worker (`frontend/public/sw.js`) gets JSON `{ "title", "body", "url", "tag" }`:
+`url` is a same-origin path opened on click (`/bookings/:id`, or `/chat/:id` for a
+message), `tag` (`booking-12`, `chat-12`) collapses repeated notifications for one
+booking or chat into one. A push not delivered within 20 minutes is dropped.
 
 ---
 

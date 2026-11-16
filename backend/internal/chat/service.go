@@ -24,6 +24,9 @@ const (
 	eventMessage = "chat.message"
 	// eventRead tells a sender the other party has read their messages.
 	eventRead = "chat.read"
+	// maxPreviewRunes caps a message's text in its push notification; lock
+	// screens cut it shorter anyway.
+	maxPreviewRunes = 100
 )
 
 type Repository interface {
@@ -39,6 +42,12 @@ type Repository interface {
 type PhotoStore interface {
 	Save(ctx context.Context, relPath string, r io.Reader) error
 	Delete(ctx context.Context, relPath string) error
+}
+
+// Notifier sends a push notification to a user's browsers, even with the
+// app closed (internal/notification). Best-effort, so it returns nothing.
+type Notifier interface {
+	Notify(ctx context.Context, userID int64, kind, message string, bookingID int64)
 }
 
 // Publisher pushes an event to one user's open streams (internal/realtime).
@@ -98,11 +107,12 @@ type Service struct {
 	repo      Repository
 	photos    PhotoStore
 	publisher Publisher
+	notifier  Notifier
 	clock     clock.Clock
 }
 
-func NewService(repo Repository, photos PhotoStore, publisher Publisher, clock clock.Clock) *Service {
-	return &Service{repo: repo, photos: photos, publisher: publisher, clock: clock}
+func NewService(repo Repository, photos PhotoStore, publisher Publisher, notifier Notifier, clock clock.Clock) *Service {
+	return &Service{repo: repo, photos: photos, publisher: publisher, notifier: notifier, clock: clock}
 }
 
 // Send posts a message to a booking's chat (ST09, ST10) and pushes it to
@@ -165,6 +175,12 @@ func (s *Service) Send(ctx context.Context, p SendParams) (Message, error) {
 			log.Printf("chat: push message %d to user %d failed: %v", m.ID, userID, err)
 		}
 	}
+
+	recipientID := b.OwnerID
+	if p.SenderID == b.OwnerID {
+		recipientID = b.WalkerID
+	}
+	s.notifier.Notify(ctx, recipientID, "chat_message", notificationPreview(body), b.ID)
 
 	return m, nil
 }
@@ -267,4 +283,16 @@ func chatOpen(b Booking, now time.Time) bool {
 	default:
 		return false
 	}
+}
+
+// notificationPreview is the push notification's body: the text, cut to
+// maxPreviewRunes, or a note for a photo-only message.
+func notificationPreview(body *string) string {
+	if body == nil {
+		return "Sent a photo"
+	}
+	if r := []rune(*body); len(r) > maxPreviewRunes {
+		return string(r[:maxPreviewRunes]) + "…"
+	}
+	return *body
 }

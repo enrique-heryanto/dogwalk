@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/hibiken/asynq"
 	"github.com/jmoiron/sqlx"
 	goredis "github.com/redis/go-redis/v9"
 
@@ -43,8 +44,9 @@ type Services struct {
 
 // WireServices builds every domain service and satisfies the interfaces they
 // declare on each other. It registers nothing, so cmd/worker can use it
-// without an HTTP server.
-func WireServices(cfg config.Config, db *sqlx.DB) Services {
+// without an HTTP server. rdb carries the push notification queue (asynq
+// shares its pool and never closes it).
+func WireServices(cfg config.Config, db *sqlx.DB, rdb *goredis.Client) Services {
 	fileStore := storage.NewLocalStore(cfg.UploadDir)
 
 	authService := auth.NewService(auth.NewRepository(db), cfg.JWTSecret, cfg.JWTTTL)
@@ -62,7 +64,15 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	paymentService := payment.NewService(payment.NewRepository(db), cfg.FrontendURL, stripeProvider)
 	reviewService := review.NewService(review.NewRepository(db), postgres.NewTxManager(db))
 	earningService := earning.NewService(earning.NewRepository(db))
-	notificationService := notification.NewService(notification.NewRepository(db))
+	notificationService := notification.NewService(
+		notification.NewRepository(db),
+		asynq.NewClientFromRedisClient(rdb),
+		notification.NewWebPushSender(notification.VAPIDKeys{
+			PublicKey:  cfg.VAPID.PublicKey,
+			PrivateKey: cfg.VAPID.PrivateKey,
+			Subject:    cfg.VAPID.Subject,
+		}),
+	)
 
 	bookingService := booking.NewService(booking.Deps{
 		Repo:     booking.NewRepository(db),
@@ -93,7 +103,7 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 // Wire builds the services, starts the realtime broker (until ctx ends) and
 // registers every HTTP route on srv.
 func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Client, srv *server.Server) error {
-	s := WireServices(cfg, db)
+	s := WireServices(cfg, db, rdb)
 
 	broker := realtime.NewRedisBroker(rdb)
 	if err := broker.Start(ctx); err != nil {
@@ -118,7 +128,7 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	notification.NewHandler(s.Notification, cfg.VAPID.PublicKey).RegisterRoutes(authed)
 	realtime.NewHandler(broker).RegisterRoutes(authed)
 	// Chat is API-only: it pushes through the broker, which the worker doesn't run.
-	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, clock.Real{})
+	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, s.Notification, clock.Real{})
 	chat.NewHandler(chatService).RegisterRoutes(authed)
 	return nil
 }
@@ -133,4 +143,11 @@ func Jobs(s Services) []worker.Job {
 		{Name: "remind_unended_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.RemindUnended},
 		{Name: "auto_end_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.AutoEnd},
 	}
+}
+
+// TaskHandlers are the asynq task handlers cmd/worker runs.
+func TaskHandlers(s Services) *asynq.ServeMux {
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(notification.TaskPushSend, s.Notification.ProcessPush)
+	return mux
 }

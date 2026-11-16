@@ -1,5 +1,6 @@
 // Package redis connects to Redis, which carries realtime events between
-// processes (internal/realtime.RedisBroker).
+// processes (internal/realtime.RedisBroker) and the asynq push notification
+// queue (internal/notification).
 package redis
 
 import (

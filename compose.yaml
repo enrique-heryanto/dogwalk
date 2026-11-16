@@ -3,7 +3,8 @@
 #   api       http://localhost:${API_PORT:-8080}
 #   stripe    http://localhost:${STRIPE_PORT:-4000}  (emulator; hosted checkout pages)
 #   db        localhost:${DB_PORT:-5433}
-#   redis     localhost:${REDIS_PORT:-6379}  (realtime events between api/worker processes)
+#   redis     localhost:${REDIS_PORT:-6379}  (realtime events + asynq push notification queue)
+#   asynqmon  http://localhost:${ASYNQMON_PORT:-8090}  (queue web UI; no auth, so bound to localhost only)
 # Host ports are overridable, e.g. FRONTEND_PORT=5174 API_PORT=8081 docker compose up
 # Seed (DESTRUCTIVE, truncates everything): docker compose --profile seed run --rm seed
 
@@ -105,6 +106,20 @@ services:
         condition: service_healthy
       api:
         condition: service_started
+    restart: unless-stopped
+
+  # Web UI for the asynq queue (push:send tasks): pending, retrying, failed,
+  # with payloads and errors; can also retry or delete tasks. Dev only.
+  asynqmon:
+    image: hibiken/asynqmon:0.7.2
+    environment:
+      REDIS_ADDR: redis:6379
+      REDIS_DB: "0"  # same DB as REDIS_URL
+    ports:
+      - "127.0.0.1:${ASYNQMON_PORT:-8090}:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
   stripe:

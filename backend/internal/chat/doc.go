@@ -14,7 +14,9 @@
 // persisted, then pushed as a chat.message event to the booking's owner_id
 // and walker_id (and nobody else) through a consumer-declared Publisher
 // satisfied by internal/realtime. A failed push is logged, not returned:
-// the message is already saved and clients catch up when they refetch.
+// the message is already saved and clients catch up when they refetch. The
+// recipient (not the sender) also gets a push notification through a
+// consumer-declared Notifier satisfied by internal/notification.
 //
 // GET /chats lists the caller's open chats, latest activity (last message,
 // else when the booking was paid) first, with the counterpart, the dog, the
