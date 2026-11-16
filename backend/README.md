@@ -86,8 +86,9 @@ force.
 
 ### `internal/realtime`
 
-Server → client push over Server-Sent Events, used by `chat` (and later
-`notification`). Clients send over plain REST; nothing comes in on the stream.
+Server → client push over Server-Sent Events, used by `chat`. Clients send over plain
+REST; nothing comes in on the stream. (Notifications don't use it: `notification` sends
+Web Push, which reaches the browser with the app closed.)
 
 - `GET /api/v1/events` (cookie auth, like every route) is **one stream per user**
   carrying every event type, written as `event: <type>` + `data: <json>`. A 25s
@@ -179,7 +180,7 @@ imports `internal/` — that's what keeps these packages generic.
 | `earning` | walker_earnings (ledger only, no payouts yet) | ST07 |
 | `chat` | messages | ST09, ST10 |
 | `review` | reviews, dog_reviews, bookings.owner_reviewed_at / walker_reviewed_at | ST11, ST12 |
-| `notification` | notifications | ST15 |
+| `notification` | push_subscriptions (Web Push) | ST15 |
 
 Every domain package uses the same files:
 
@@ -229,8 +230,8 @@ actual cross-domain wiring in this app:
   directly (read-only), and declares an `AvailabilityChecker` interface,
   implemented by `booking`, for which walkers are already booked for the slot —
   so search and booking can't disagree on what holds a walker's time.
-- `chat` and `notification` don't call each other, but both push messages out through
-  the same `realtime.Publisher` interface implemented by `internal/realtime`'s hub.
+- `chat` pushes messages out through its `realtime.Publisher` interface, implemented by
+  `internal/realtime`'s hub.
 
 `internal/app` is the only place all of these interface/implementation pairs actually
 get matched up.

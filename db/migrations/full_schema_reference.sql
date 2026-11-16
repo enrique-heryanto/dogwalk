@@ -239,15 +239,17 @@ CREATE TABLE dog_reviews (
 
 CREATE INDEX dog_reviews_dog_idx ON dog_reviews (dog_id, id DESC) INCLUDE (rating);
 
-CREATE TABLE notifications (
+-- Web Push subscriptions (internal/notification): one row per browser or device.
+CREATE TABLE push_subscriptions (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id    BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    booking_id BIGINT REFERENCES bookings (id) ON DELETE CASCADE,
-    type       TEXT NOT NULL,
-    message    TEXT NOT NULL,
-    is_read    BOOLEAN NOT NULL,
+    endpoint   TEXT NOT NULL UNIQUE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE INDEX push_subscriptions_user_idx ON push_subscriptions (user_id);
 
 -- Walker earnings ledger (internal/earning): one row per booking that paid the
 -- walker (a completed walk, or a late owner cancellation's kept share), after

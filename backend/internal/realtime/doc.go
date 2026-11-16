@@ -6,7 +6,7 @@
 // REST: chat posts a message over HTTP and the server pushes it out here.
 //
 // Each SSE frame is "event: <type>" plus "data: <json>". Types so far:
-// chat.message, chat.read. Planned: notification.new, booking.status_changed.
+// chat.message, chat.read. Planned: booking.status_changed.
 //
 // There's no replay (no SSE ids / Last-Event-ID). On every (re)connect the
 // client revalidates its data over REST, which also covers events dropped
@@ -18,8 +18,8 @@
 //	RedisBroker  Publish -> Redis channel -> every API process's hub
 //	Handler      SSE transport; depends only on the Subscriber interface
 //
-// Redis carries events between processes (API replicas, and cmd/worker once
-// notifications publish). Swapping it out (an in-memory broker for a single
+// Redis carries events between processes (API replicas, and cmd/worker if it
+// ever publishes). Swapping it out (an in-memory broker for a single
 // process, NATS, Postgres LISTEN/NOTIFY) means a new struct with the same
 // Publish and Subscribe methods that reuses hub: an in-memory one is just
 // Publish calling hub.deliver directly. A WebSocket transport would be a

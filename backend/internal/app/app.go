@@ -30,14 +30,15 @@ import (
 // Services are the domain services, built once and shared by the API
 // (Wire) and the worker process (Jobs).
 type Services struct {
-	Auth        *auth.Service
-	User        *user.Service
-	Dog         *dog.Service
-	Payment     *payment.Service
-	Booking     *booking.Service
-	Earning     *earning.Service
-	Review      *review.Service
-	Matchmaking *matchmaking.Service
+	Auth         *auth.Service
+	User         *user.Service
+	Dog          *dog.Service
+	Payment      *payment.Service
+	Booking      *booking.Service
+	Earning      *earning.Service
+	Review       *review.Service
+	Matchmaking  *matchmaking.Service
+	Notification *notification.Service
 }
 
 // WireServices builds every domain service and satisfies the interfaces they
@@ -61,13 +62,14 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	paymentService := payment.NewService(payment.NewRepository(db), cfg.FrontendURL, stripeProvider)
 	reviewService := review.NewService(review.NewRepository(db), postgres.NewTxManager(db))
 	earningService := earning.NewService(earning.NewRepository(db))
+	notificationService := notification.NewService(notification.NewRepository(db))
 
 	bookingService := booking.NewService(booking.Deps{
 		Repo:     booking.NewRepository(db),
 		Tx:       postgres.NewTxManager(db),
 		Payments: paymentService,
 		Reviews:  reviewService,
-		Notifier: notification.NewService(),
+		Notifier: notificationService,
 		Photos:   fileStore,
 		Earnings: earningService,
 		Clock:    clock.Real{},
@@ -76,14 +78,15 @@ func WireServices(cfg config.Config, db *sqlx.DB) Services {
 	matchmakingService := matchmaking.NewService(matchmaking.NewRepository(db), bookingService, clock.Real{})
 
 	return Services{
-		Auth:        authService,
-		User:        userService,
-		Dog:         dogService,
-		Payment:     paymentService,
-		Booking:     bookingService,
-		Earning:     earningService,
-		Review:      reviewService,
-		Matchmaking: matchmakingService,
+		Auth:         authService,
+		User:         userService,
+		Dog:          dogService,
+		Payment:      paymentService,
+		Booking:      bookingService,
+		Earning:      earningService,
+		Review:       reviewService,
+		Matchmaking:  matchmakingService,
+		Notification: notificationService,
 	}
 }
 
@@ -112,6 +115,7 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	earning.NewHandler(s.Earning).RegisterRoutes(authed)
 	review.NewHandler(s.Review).RegisterRoutes(authed)
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
+	notification.NewHandler(s.Notification).RegisterRoutes(authed)
 	realtime.NewHandler(broker).RegisterRoutes(authed)
 	// Chat is API-only: it pushes through the broker, which the worker doesn't run.
 	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, clock.Real{})

@@ -1,15 +1,24 @@
-// Package notification persists and pushes in-app notifications (ST15).
+// Package notification sends Web Push notifications (ST15) to a user's
+// browsers, even with the app closed. There's no in-app notification list:
+// the real state lives in bookings and messages, and a push only tells the
+// user to go look.
 //
-// Table: notifications. Notify(userID, type, message, bookingID) inserts a
-// row and publishes notification.new through realtime.Publisher so connected
-// clients see it immediately; offline users read it later over REST.
-// Types: booking_request (to the walker, fires only once the booking is paid),
-// booking_accepted, booking_rejected, booking_expired, booking_cancelled,
-// walk_started, walk_late, walk_completed.
+// Table: push_subscriptions, one row per browser or device, keyed by the
+// push service endpoint the browser got from pushManager.subscribe().
+// Registering an endpoint that already exists moves it to the caller, so a
+// shared browser follows whoever enabled notifications last.
 //
-// service.go is currently a stub that only logs; the table and push come later.
+// Endpoints are restricted to known push service hosts (see
+// isPushServiceEndpoint): the push worker POSTs to every stored endpoint, so
+// an arbitrary URL would be an SSRF hole.
 //
-// Routes: GET /api/v1/notifications, POST /api/v1/notifications/:id/read.
+// Notify is still a stub that only logs; sending (VAPID, asynq worker) comes
+// next. Types: booking_request (to the walker, fires only once the booking is
+// paid), booking_accepted, booking_rejected, booking_expired,
+// booking_cancelled, walk_started, walk_late, walk_completed.
 //
-// Files: model.go, repository.go, service.go, handler.go, dto.go.
+// Routes (authed):
+//
+//	POST   /api/v1/push-subscriptions  body = PushSubscription.toJSON()  -> 204
+//	DELETE /api/v1/push-subscriptions  body = {"endpoint": ...}          -> 204 (idempotent; call on logout)
 package notification
