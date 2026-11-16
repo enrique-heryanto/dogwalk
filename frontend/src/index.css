@@ -112,8 +112,9 @@
   body {
     @apply bg-bg text-text;
   }
-  /* The AppShell's canvas also covers the overscroll area behind the page. */
-  body:has([data-shell='app']) {
+  /* The AppShell's canvas also covers the overscroll area behind the page.
+     The 404 and error pages sit outside the shell but use the same canvas. */
+  body:has([data-shell='app'], [data-canvas]) {
     @apply bg-canvas;
   }
 }

@@ -13,8 +13,8 @@ const trail = [
   { offset: 'translate-y-1.5', opacity: 'opacity-20' },
 ]
 
-// Any unknown URL, signed in or not, so it sits on the cream bg outside the
-// AppShell. The planned routes in config/paths.ts land here until they exist.
+// Any unknown URL, signed in or not, so it sits outside the AppShell, on the
+// app's canvas bg (data-canvas).
 export default function NotFoundRoute() {
   const { pathname, key } = useLocation()
   const navigate = useNavigate()
@@ -23,7 +23,10 @@ export default function NotFoundRoute() {
   const canGoBack = key !== 'default'
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-app flex-col items-center justify-center px-page-x pt-[calc(--spacing(10)+env(safe-area-inset-top))] pb-[calc(--spacing(10)+env(safe-area-inset-bottom))] text-center">
+    <main
+      data-canvas
+      className="mx-auto flex min-h-dvh max-w-app flex-col items-center justify-center px-page-x pt-[calc(--spacing(10)+env(safe-area-inset-top))] pb-[calc(--spacing(10)+env(safe-area-inset-bottom))] text-center"
+    >
       <p
         aria-hidden="true"
         className="flex items-center gap-[0.06em] font-display text-[112px] leading-none font-extrabold tracking-tight text-primary md:text-[144px]"
