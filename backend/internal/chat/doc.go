@@ -27,8 +27,16 @@
 // GET /bookings/:id/messages pages one thread, newest first, keyset on the
 // message id. Either party can read it, also after the chat has closed.
 //
+// POST /bookings/:id/messages/read {up_to} marks the other party's unread
+// messages with id <= up_to as read in one UPDATE: reading the newest
+// message implies reading everything before it, so the client sends only
+// that one id. When it marks any, the other party (the sender) gets a
+// chat.read event {booking_id, up_to, read_at}. The caller doesn't; the
+// 204 already tells them.
+//
 // Routes: POST /api/v1/bookings/:id/messages, GET /api/v1/bookings/:id/messages,
-// GET /api/v1/chats, GET /api/v1/chats/unread.
+// POST /api/v1/bookings/:id/messages/read, GET /api/v1/chats,
+// GET /api/v1/chats/unread.
 //
 // Files: model.go, repository.go, service.go, handler.go, dto.go, errors.go.
 package chat

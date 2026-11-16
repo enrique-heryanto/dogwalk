@@ -88,6 +88,22 @@ func (r *sqlxRepository) ListMessages(ctx context.Context, bookingID, before int
 	return messages, nil
 }
 
+// MarkRead sets read_at to at on every unread message in the booking that
+// readerID didn't send, up to and including id upTo, and returns how many
+// it marked. Rows already read are skipped, so a repeated call marks none.
+func (r *sqlxRepository) MarkRead(ctx context.Context, bookingID, readerID, upTo int64, at time.Time) (int64, error) {
+	const query = `
+		UPDATE messages SET read_at = $4
+		WHERE booking_id = $1 AND sender_id <> $2 AND read_at IS NULL AND id <= $3
+	`
+
+	res, err := r.db.ExecContext(ctx, query, bookingID, readerID, upTo, at)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // openChatFilter is chatOpen (service.go) in SQL, with the cutoff (now minus
 // chatOpenAfter) as $2. Keep the two in step.
 const openChatFilter = `(status IN ('` + statusPending + `', '` + statusConfirmed + `', '` + statusInProgress + `')

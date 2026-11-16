@@ -6,7 +6,7 @@
 // REST: chat posts a message over HTTP and the server pushes it out here.
 //
 // Each SSE frame is "event: <type>" plus "data: <json>". Types so far:
-// chat.message. Planned: notification.new, booking.status_changed.
+// chat.message, chat.read. Planned: notification.new, booking.status_changed.
 //
 // There's no replay (no SSE ids / Last-Event-ID). On every (re)connect the
 // client revalidates its data over REST, which also covers events dropped

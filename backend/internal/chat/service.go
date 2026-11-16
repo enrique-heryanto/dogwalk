@@ -22,12 +22,15 @@ const (
 	photoFormField = "photo"
 	// eventMessage is the realtime event a sent message is pushed as.
 	eventMessage = "chat.message"
+	// eventRead tells a sender the other party has read their messages.
+	eventRead = "chat.read"
 )
 
 type Repository interface {
 	GetBooking(ctx context.Context, bookingID, userID int64) (Booking, error)
 	Create(ctx context.Context, n NewMessage) (Message, error)
 	ListMessages(ctx context.Context, bookingID, before int64, limit int) ([]Message, error)
+	MarkRead(ctx context.Context, bookingID, readerID, upTo int64, at time.Time) (int64, error)
 	ListChats(ctx context.Context, userID int64, cutoff, since time.Time, before *pagination.TimeID, limit int) ([]ListedChat, error)
 	CountUnread(ctx context.Context, userID int64, cutoff, since time.Time) (int, error)
 }
@@ -75,6 +78,14 @@ type ListMessagesParams struct {
 	UserID    int64
 	Before    int64
 	Limit     int
+}
+
+// MarkReadParams marks BookingID's messages up to message id UpTo as read
+// by UserID.
+type MarkReadParams struct {
+	BookingID int64
+	UserID    int64
+	UpTo      int64
 }
 
 // MessagePage is one page of a thread. NextCursor is nil on the last page.
@@ -208,6 +219,39 @@ func (s *Service) ListMessages(ctx context.Context, p ListMessagesParams) (Messa
 
 	messages, next := pagination.Trim(messages, limit, func(m Message) int64 { return m.ID })
 	return MessagePage{Messages: messages, NextCursor: next}, nil
+}
+
+// MarkRead marks the other party's messages up to p.UpTo as read by the
+// caller. It works on a closed chat too, since that can still be read. Only
+// the other party gets chat.read: the caller already knows from the
+// response, and their other tabs catch up when they refetch.
+func (s *Service) MarkRead(ctx context.Context, p MarkReadParams) error {
+	b, err := s.repo.GetBooking(ctx, p.BookingID, p.UserID)
+	if err != nil {
+		if errors.Is(err, ErrBookingNotFound) {
+			return errBookingNotFound()
+		}
+		return errMarkReadFailed(err)
+	}
+
+	now := s.clock.Now()
+	n, err := s.repo.MarkRead(ctx, b.ID, p.UserID, p.UpTo, now)
+	if err != nil {
+		return errMarkReadFailed(err)
+	}
+	if n == 0 {
+		return nil
+	}
+
+	sender := b.OwnerID
+	if sender == p.UserID {
+		sender = b.WalkerID
+	}
+	data := ReadEvent{BookingID: b.ID, UpTo: p.UpTo, ReadAt: now}
+	if err := s.publisher.Publish(ctx, sender, eventRead, data); err != nil {
+		log.Printf("chat: push read of booking %d to user %d failed: %v", b.ID, sender, err)
+	}
+	return nil
 }
 
 // chatOpen reports whether b's chat still takes messages at now: while the

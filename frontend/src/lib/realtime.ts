@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useEffectEvent } from 'react'
-import type { Message } from '@/types/api'
+import type { ChatRead, Message } from '@/types/api'
 
 // Payload of each server event by name (the SSE `event:` field), pushed over
 // the one stream app/realtime-provider.tsx keeps open while signed in.
@@ -7,6 +7,7 @@ import type { Message } from '@/types/api'
 // in types/api.ts with the other API entities.
 export type RealtimeEvents = {
   'chat.message': Message
+  'chat.read': ChatRead
 }
 
 export type RealtimeListener = (data: unknown) => void

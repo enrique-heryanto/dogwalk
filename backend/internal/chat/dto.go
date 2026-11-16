@@ -40,6 +40,20 @@ func newMessageResponse(m Message) MessageResponse {
 	}
 }
 
+// MarkReadRequest is POST /bookings/:id/messages/read: the newest message id
+// the caller has seen. Everything the other party sent up to it is read.
+type MarkReadRequest struct {
+	UpTo int64 `json:"up_to" binding:"required,gt=0"`
+}
+
+// ReadEvent is the data of the chat.read event, pushed only to the other
+// party: their messages in BookingID with id <= UpTo are now read.
+type ReadEvent struct {
+	BookingID int64     `json:"booking_id"`
+	UpTo      int64     `json:"up_to"`
+	ReadAt    time.Time `json:"read_at"`
+}
+
 // ListMessagesQuery is the query string of GET /bookings/:id/messages.
 // Before is the next_cursor of the previous page (a message id).
 type ListMessagesQuery struct {

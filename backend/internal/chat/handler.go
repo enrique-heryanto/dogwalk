@@ -25,6 +25,7 @@ type ChatService interface {
 	List(ctx context.Context, params ListParams) (Page, error)
 	UnreadCount(ctx context.Context, userID int64) (int, error)
 	ListMessages(ctx context.Context, params ListMessagesParams) (MessagePage, error)
+	MarkRead(ctx context.Context, params MarkReadParams) error
 }
 
 type Handler struct {
@@ -40,8 +41,43 @@ func NewHandler(service ChatService) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/bookings/:id/messages", middleware.MaxBodySize(maxSendBytes), h.Send)
 	rg.GET("/bookings/:id/messages", h.ListMessages)
+	rg.POST("/bookings/:id/messages/read", h.MarkRead)
 	rg.GET("/chats", h.List)
 	rg.GET("/chats/unread", h.Unread)
+}
+
+// MarkRead marks the other party's messages up to up_to as read by the
+// caller.
+func (h *Handler) MarkRead(c *gin.Context) {
+	userID, ok := middleware.UserID(c)
+	if !ok {
+		httpx.Error(c, errUnauthenticated())
+		return
+	}
+
+	// A non-integer :id is reported like any booking the caller can't see.
+	bookingID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		httpx.Error(c, errBookingNotFound())
+		return
+	}
+
+	var req MarkReadRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.Error(c, httpx.ResolveBindError(req, err))
+		return
+	}
+
+	if err := h.service.MarkRead(c.Request.Context(), MarkReadParams{
+		BookingID: bookingID,
+		UserID:    userID,
+		UpTo:      req.UpTo,
+	}); err != nil {
+		httpx.Error(c, err)
+		return
+	}
+
+	httpx.NoContent(c)
 }
 
 // List pages the caller's open chats, latest activity first. before is the

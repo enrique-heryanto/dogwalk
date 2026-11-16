@@ -341,6 +341,14 @@ export type Message = {
   read_at: string | null
 }
 
+// Payload of the chat.read event, sent only to the message sender: the other
+// party has read their messages in booking_id with id <= up_to, at read_at.
+export type ChatRead = {
+  booking_id: number
+  up_to: number
+  read_at: string
+}
+
 // GET /bookings/:id/messages: one page of a thread, newest first. Pass
 // next_cursor (a message id) as ?before= for older ones; null on the last page.
 export type MessagePage = {
