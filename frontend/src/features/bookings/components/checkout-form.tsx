@@ -28,14 +28,12 @@ type CheckoutFormProps = {
 // walker's slot) and sends the owner to the payment provider's checkout.
 // The provider sends them back to /bookings/:id/payment afterwards.
 //
-// If the booking was created but the checkout didn't open, the slot is still
-// held: the owner lands on that booking's page (replacing checkout in history,
-// so Back can't book it twice), which says so and offers Continue payment.
+// Once the booking exists, checkout is replaced in history by that booking's
+// page, so Back (from the provider or after a failure) can't book it twice.
+// If the checkout didn't open, that page says so and offers Continue payment.
 export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   const create = useCreateBooking()
   const navigate = useNavigate()
-  // Set once the browser is leaving for the checkout, so the button stays busy.
-  const [redirecting, setRedirecting] = useState(false)
   // The last failure was pending_review: the alert links to History, where
   // the walks to review are listed first.
   const [reviewsDue, setReviewsDue] = useState(false)
@@ -48,11 +46,6 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
   const { register, handleSubmit, setError, formState } = form
   const { errorFor, handleServerError } = useFieldErrors(form)
 
-  const goToCheckout = (url: string) => {
-    setRedirecting(true)
-    window.location.assign(url)
-  }
-
   const onSubmit = handleSubmit(async ({ instructions }: CheckoutValues) => {
     setReviewsDue(false)
     try {
@@ -61,7 +54,9 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
         instructions: instructions || null,
       })
       if (checkout_url) {
-        goToCheckout(checkout_url)
+        // Awaited so the history entry is replaced before the browser leaves.
+        await navigate(paths.booking(created.id), { replace: true })
+        window.location.assign(checkout_url)
       } else {
         void navigate(paths.booking(created.id), { replace: true, state: checkoutFailedState })
       }
@@ -71,8 +66,6 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
       setError('root.server', { message: createBookingErrorMessage(error, dogName) })
     }
   })
-
-  const busy = formState.isSubmitting || redirecting
 
   return (
     <form
@@ -103,7 +96,7 @@ export function CheckoutForm({ booking, dogName, price }: CheckoutFormProps) {
       )}
 
       <div className="flex flex-col gap-2">
-        <Button type="submit" loading={busy}>
+        <Button type="submit" loading={formState.isSubmitting}>
           Pay {formatRupiah(price)}
         </Button>
         <p className="text-center text-helper text-text-muted">

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSWRConfig } from 'swr'
 import { ApiError } from '@/lib/api-client'
 import { genericErrorMessage } from '@/lib/form-errors'
@@ -19,6 +19,16 @@ export function useContinuePayment(bookingId: number | null) {
   const [error, setError] = useState<string>()
   const [redirecting, setRedirecting] = useState(false)
   const [alreadyPaid, setAlreadyPaid] = useState(false)
+
+  // Back from the provider can restore this page from the bfcache with
+  // redirecting still on; clear it so Pay isn't stuck spinning.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setRedirecting(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
 
   const start = async () => {
     if (bookingId === null) return
