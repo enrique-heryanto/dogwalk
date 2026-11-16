@@ -18,16 +18,24 @@ export type RegisterBody = {
 }
 
 // Both set the HttpOnly access_token cookie on success; the token itself is
-// never in the response.
+// never in the response. Both also drop every cached response: a protected
+// page visited while signed out leaves its 401s in the cache, and the page
+// after sign-in would render that stale error and bounce back to login.
 export function useLogin() {
-  return useSWRMutation('/auth/login', (path: string, { arg }: { arg: LoginBody }) =>
-    api.post<AuthUser>(path, arg),
+  const { mutate } = useSWRConfig()
+  return useSWRMutation(
+    '/auth/login',
+    (path: string, { arg }: { arg: LoginBody }) => api.post<AuthUser>(path, arg),
+    { onSuccess: () => void mutate(() => true, undefined, { revalidate: false }) },
   )
 }
 
 export function useRegister() {
-  return useSWRMutation('/auth/register', (path: string, { arg }: { arg: RegisterBody }) =>
-    api.post<AuthUser>(path, arg),
+  const { mutate } = useSWRConfig()
+  return useSWRMutation(
+    '/auth/register',
+    (path: string, { arg }: { arg: RegisterBody }) => api.post<AuthUser>(path, arg),
+    { onSuccess: () => void mutate(() => true, undefined, { revalidate: false }) },
   )
 }
 
