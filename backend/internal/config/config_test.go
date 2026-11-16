@@ -37,3 +37,26 @@ func TestVAPIDValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadCookieSecure(t *testing.T) {
+	for k, v := range map[string]string{
+		"DATABASE_URL": "postgres://x", "REDIS_URL": "redis://x", "JWT_SECRET": "s",
+		"STRIPE_SECRET_KEY": "sk", "STRIPE_WEBHOOK_SECRET": "wh", "STRIPE_PRODUCT_ID": "p",
+		"VAPID_PUBLIC_KEY":  "BIIx6TIKaz6XLjLkto7IrUviR6hoUAMgoNv2whD2GPggFfloEk762tlJjAXodSwVMJ5vAmPGJJQ_rfrw_tbAO5U",
+		"VAPID_PRIVATE_KEY": "TvVz5VPIDRcw2MAGTYedJbdRJC7jCOM9uiohvkHW8DA",
+		"VAPID_SUBJECT":     "mailto:dev@example.com",
+	} {
+		t.Setenv(k, v)
+	}
+	for env, want := range map[string]bool{"": true, "false": false, "true": true} {
+		t.Setenv("COOKIE_SECURE", env)
+		cfg, err := Load()
+		if err != nil || cfg.CookieSecure != want {
+			t.Errorf("COOKIE_SECURE=%q: CookieSecure = %v, err = %v; want %v", env, cfg.CookieSecure, err, want)
+		}
+	}
+	t.Setenv("COOKIE_SECURE", "nope")
+	if _, err := Load(); err == nil {
+		t.Error("COOKIE_SECURE=nope: want error")
+	}
+}

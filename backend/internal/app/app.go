@@ -114,7 +114,7 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	// later only changes the URL prefix the owning domain builds.
 	srv.Engine.Static("/uploads", cfg.UploadDir)
 
-	auth.NewHandler(s.Auth, cfg.JWTTTL).RegisterRoutes(srv.V1)
+	auth.NewHandler(s.Auth, cfg.JWTTTL, cfg.CookieSecure).RegisterRoutes(srv.V1)
 	// Provider webhooks authenticate by signature, not by user session.
 	payment.NewHandler(s.Payment, s.Booking).RegisterRoutes(srv.V1)
 

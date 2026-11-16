@@ -16,6 +16,7 @@ x-backend-env: &backend-env
   REDIS_URL: redis://redis:6379/0
   JWT_SECRET: dev-only-change-me
   JWT_TTL: 24h
+  COOKIE_SECURE: "false"  # dev stack is plain HTTP
   UPLOAD_DIR: /app/uploads
   FRONTEND_URL: http://localhost:${FRONTEND_PORT:-80}
   STRIPE_SECRET_KEY: sk_test_emulator

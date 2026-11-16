@@ -18,7 +18,10 @@ type Config struct {
 	RedisURL  string
 	JWTSecret string
 	JWTTTL    time.Duration
-	UploadDir string
+	// CookieSecure sets Secure on the auth cookie (COOKIE_SECURE, default
+	// true). Turn it off only for local dev served over plain HTTP.
+	CookieSecure bool
+	UploadDir    string
 	// FrontendURL is where the payment provider sends the user back after
 	// checkout (success and cancel pages).
 	FrontendURL string
@@ -108,6 +111,12 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("invalid STRIPE_SIMULATE_REFUNDS: %w", err)
 	}
 	cfg.Stripe.SimulateRefunds = simulateRefunds
+
+	cookieSecure, err := strconv.ParseBool(getEnv("COOKIE_SECURE", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid COOKIE_SECURE: %w", err)
+	}
+	cfg.CookieSecure = cookieSecure
 
 	if err := cfg.VAPID.validate(); err != nil {
 		return Config{}, err

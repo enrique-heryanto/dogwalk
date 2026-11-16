@@ -40,7 +40,7 @@ Both are thin: they do nothing except call, in order, `config.Load` -> `postgres
 
 ### `internal/config`
 
-Reads environment variables (`PORT`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `JWT_TTL`,
+Reads environment variables (`PORT`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `JWT_TTL`, `COOKIE_SECURE`,
 `CORS_ORIGINS`, `UPLOAD_DIR`, `FRONTEND_URL`, `STRIPE_*`, `VAPID_*`) into one typed `Config` struct, failing fast if something
 required is missing. The `VAPID_*` Web Push key pair is also checked to match at startup; the dev
 pair in `.env.example` / `compose.yaml` must be replaced (`npx web-push generate-vapid-keys`) for any

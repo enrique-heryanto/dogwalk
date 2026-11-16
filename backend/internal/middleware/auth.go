@@ -17,18 +17,17 @@ const cookieName = "access_token"
 const ContextUserID = "auth_user_id"
 
 // SetAuthCookie writes the signed JWT as an HttpOnly cookie so it's never
-// reachable from client-side JS (XSS mitigation). Secure is left false for
-// now since local dev runs over plain HTTP; revisit once the API is served
-// over HTTPS.
-func SetAuthCookie(c *gin.Context, token string, ttl time.Duration) {
+// reachable from client-side JS (XSS mitigation). secure should only be false
+// for local dev over plain HTTP (COOKIE_SECURE=false).
+func SetAuthCookie(c *gin.Context, token string, ttl time.Duration, secure bool) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(cookieName, token, int(ttl.Seconds()), "/", "", false, true)
+	c.SetCookie(cookieName, token, int(ttl.Seconds()), "/", "", secure, true)
 }
 
 // ClearAuthCookie expires the auth cookie immediately, for logout.
-func ClearAuthCookie(c *gin.Context) {
+func ClearAuthCookie(c *gin.Context, secure bool) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(cookieName, "", -1, "/", "", false, true)
+	c.SetCookie(cookieName, "", -1, "/", "", secure, true)
 }
 
 // Auth reads the JWT from the auth cookie, verifies it against secret, and

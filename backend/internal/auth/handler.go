@@ -16,12 +16,13 @@ type AuthService interface {
 }
 
 type Handler struct {
-	service AuthService
-	jwtTTL  time.Duration
+	service      AuthService
+	jwtTTL       time.Duration
+	cookieSecure bool
 }
 
-func NewHandler(service AuthService, jwtTTL time.Duration) *Handler {
-	return &Handler{service: service, jwtTTL: jwtTTL}
+func NewHandler(service AuthService, jwtTTL time.Duration, cookieSecure bool) *Handler {
+	return &Handler{service: service, jwtTTL: jwtTTL, cookieSecure: cookieSecure}
 }
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
@@ -46,7 +47,7 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
-	middleware.SetAuthCookie(c, token, h.jwtTTL)
+	middleware.SetAuthCookie(c, token, h.jwtTTL, h.cookieSecure)
 	httpx.OK(c, AuthResponse{ID: u.ID, Email: u.Email})
 }
 
@@ -68,7 +69,7 @@ func (h *Handler) Register(c *gin.Context) {
 		return
 	}
 
-	middleware.SetAuthCookie(c, token, h.jwtTTL)
+	middleware.SetAuthCookie(c, token, h.jwtTTL, h.cookieSecure)
 	httpx.Created(c, AuthResponse{ID: u.ID, Email: u.Email})
 }
 
@@ -77,6 +78,6 @@ func (h *Handler) Register(c *gin.Context) {
 // clear it, and logging out twice is harmless. The JWT itself stays valid
 // until it expires (stateless, no denylist).
 func (h *Handler) Logout(c *gin.Context) {
-	middleware.ClearAuthCookie(c)
+	middleware.ClearAuthCookie(c, h.cookieSecure)
 	httpx.NoContent(c)
 }
