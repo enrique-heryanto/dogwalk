@@ -1,9 +1,11 @@
+import { useLocation } from 'react-router'
 import { AppShell } from '@/components/layouts/app-shell'
 import { paths } from '@/config/paths'
 import { useBookings } from '@/features/bookings/api'
 import { toReviewCount } from '@/features/bookings/status'
 import { useUnreadCount } from '@/features/chat/api'
 import { useMe } from '@/features/profile/api'
+import { usePageVisible } from '@/hooks/use-page-visible'
 import { useRealtimeEvent } from '@/lib/realtime'
 import { RealtimeProvider } from './realtime-provider'
 
@@ -20,7 +22,7 @@ export function SignedInShell() {
 
 // Inside RealtimeProvider so it can listen for events. History counts the
 // finished walks still waiting on the caller's review; Chat counts unread
-// messages, refetched on each chat.message.
+// messages, refetched on chat.message and on our own chat.read.
 function Shell() {
   const bookings = useBookings()
   const me = useMe()
@@ -28,7 +30,21 @@ function Shell() {
   const toReview = bookings.data && me.data ? toReviewCount(bookings.data, me.data.id) : 0
   const unreadCount = unread.data?.count ?? 0
 
-  useRealtimeEvent('chat.message', () => void unread.mutate())
+  const { pathname } = useLocation()
+  const visible = usePageVisible()
+  useRealtimeEvent('chat.message', (m) => {
+    // Own messages never change the count. One landing in the thread on
+    // screen is marked read at once, and that mark refreshes the count;
+    // refetching here too races it and flashes the badge +1.
+    if (m.sender_id === me.data?.id) return
+    if (visible && pathname === paths.chatThread(m.booking_id)) return
+    void unread.mutate()
+  })
+  // Any of our tabs reading a thread lowers the count; the counterpart
+  // reading ours doesn't change it.
+  useRealtimeEvent('chat.read', (r) => {
+    if (r.reader_id === me.data?.id) void unread.mutate()
+  })
 
   return (
     <AppShell

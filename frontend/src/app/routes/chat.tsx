@@ -9,13 +9,15 @@ import { useRealtimeEvent } from '@/lib/realtime'
 
 // `/chat`, the nav's Chat tab: the caller's open chats (GET /chats), a page at
 // a time. A chat.message event refetches the loaded pages, which moves that
-// chat to the top and updates its unread count.
+// chat to the top and updates its unread count; chat.read refetches them too,
+// so a thread read in another tab drops its count.
 export default function ChatRoute() {
   const chats = useChats()
   const hasMore = chats.data?.at(-1)?.next_cursor != null
   const loadingMore = chats.size > (chats.data?.length ?? 0)
 
   useRealtimeEvent('chat.message', () => void chats.mutate())
+  useRealtimeEvent('chat.read', () => void chats.mutate())
 
   if (isUnauthenticated(chats.error)) return <Navigate to={paths.login} replace />
 

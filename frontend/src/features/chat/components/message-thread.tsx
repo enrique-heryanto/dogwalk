@@ -1,3 +1,4 @@
+import { Check, CheckCheck } from 'lucide-react'
 import { useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { useNow } from '@/hooks/use-now'
@@ -66,9 +67,16 @@ export function MessageThread({
                 )}
                 {m.body && <p className="px-3 py-1.5 break-words whitespace-pre-wrap">{m.body}</p>}
               </div>
-              <p className="px-2 text-xs text-text-muted tabular-nums">
+              <p className="flex items-center gap-1 px-2 text-xs text-text-muted tabular-nums">
                 <span className="sr-only">{mine ? 'You, ' : ''}</span>
                 {formatTimeOrSlot(m.sent_at, now)}
+                {/* The caller's own messages: one check sent, two read. */}
+                {mine &&
+                  (m.read_at ? (
+                    <CheckCheck aria-label="Read" className="size-3.5 text-primary" />
+                  ) : (
+                    <Check aria-label="Sent" className="size-3.5" />
+                  ))}
               </p>
             </li>
           )

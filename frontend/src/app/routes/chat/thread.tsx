@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { type QueryLike, QueryState } from '@/components/query-state'
 import { BackLink } from '@/components/ui/back-link'
@@ -7,12 +8,13 @@ import { paths } from '@/config/paths'
 import { isBookingNotFound, useBooking } from '@/features/bookings/api'
 import { BookingNotFound } from '@/features/bookings/components/booking-not-found'
 import { sideOf } from '@/features/bookings/status'
-import { addMessage, useMessages } from '@/features/chat/api'
+import { addMessage, markReadInCache, useMarkRead, useMessages } from '@/features/chat/api'
 import { MessageComposer } from '@/features/chat/components/message-composer'
 import { MessageThread } from '@/features/chat/components/message-thread'
 import { isChatOpen } from '@/features/chat/status'
 import { useMe } from '@/features/profile/api'
 import { useNow } from '@/hooks/use-now'
+import { usePageVisible } from '@/hooks/use-page-visible'
 import { isUnauthenticated } from '@/lib/api-client'
 import { useRealtimeEvent } from '@/lib/realtime'
 import type { BookingListItem, Message, MessagePage } from '@/types/api'
@@ -22,6 +24,12 @@ import { parseId } from '@/utils/route-params'
 // the counterpart and the dog, /me which messages are the caller's. New
 // messages arrive over chat.message (both the counterpart's and the caller's
 // own, deduped by addMessage) and from the send's response.
+//
+// While the tab is in front, the counterpart's newest unread message is
+// marked read, which covers everything before it. The thread always scrolls
+// to the newest message, so that one is on screen. chat.read (sent to both
+// parties) flips whichever messages its reader didn't send: the caller's own
+// when the counterpart reads, the counterpart's when another tab of ours does.
 //
 // The composer is pinned to the bottom: the page is at least a screen tall
 // (100dvh minus AppShell's main padding), so it sits above the tab bar even
@@ -38,6 +46,32 @@ export default function ChatThreadRoute() {
   useRealtimeEvent('chat.message', (m) => {
     if (m.booking_id === id) add(m)
   })
+
+  const userId = me.data?.id
+  useRealtimeEvent('chat.read', (r) => {
+    if (r.booking_id !== id) return
+    void messages.mutate(markReadInCache(r.up_to, r.read_at, (s) => s !== r.reader_id), {
+      revalidate: false,
+    })
+  })
+
+  const visible = usePageVisible()
+  const { trigger: markRead } = useMarkRead(id)
+  const newestUnread =
+    userId === undefined
+      ? undefined
+      : messages.data
+          ?.flatMap((p) => p.messages)
+          .find((m) => m.sender_id !== userId && m.read_at === null)?.id
+  const onRead = useEffectEvent((upTo: number) => {
+    const readAt = new Date().toISOString()
+    void messages.mutate(markReadInCache(upTo, readAt, (s) => s !== userId), { revalidate: false })
+  })
+  useEffect(() => {
+    if (newestUnread === undefined || !visible) return
+    // A failed mark leaves them unread; the next message or visit retries.
+    markRead(newestUnread).then(() => onRead(newestUnread), () => {})
+  }, [newestUnread, visible, markRead])
 
   const queries = [booking, me, messages]
   if (queries.some((q) => isUnauthenticated(q.error))) return <Navigate to={paths.login} replace />

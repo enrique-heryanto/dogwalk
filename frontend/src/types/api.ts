@@ -341,10 +341,11 @@ export type Message = {
   read_at: string | null
 }
 
-// Payload of the chat.read event, sent only to the message sender: the other
-// party has read their messages in booking_id with id <= up_to, at read_at.
+// Payload of the chat.read event, sent to both parties: reader_id has read the
+// other party's messages in booking_id with id <= up_to, at read_at.
 export type ChatRead = {
   booking_id: number
+  reader_id: number
   up_to: number
   read_at: string
 }

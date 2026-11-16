@@ -1,4 +1,4 @@
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import useSWRMutation from 'swr/mutation'
 import { api, ApiError } from '@/lib/api-client'
@@ -45,7 +45,32 @@ export const addMessage =
     return [{ ...first, messages: [m, ...first.messages] }, ...rest]
   }
 
-export type SendMessageBody = { body: string; photo: File | null }
+// Cache updater for useMessages' mutate: messages up to upTo whose sender
+// passes sentBy are read at readAt. The reader passes the counterpart, the
+// sender (on chat.read) themselves.
+export const markReadInCache =
+  (upTo: number, readAt: string, sentBy: (senderId: number) => boolean) =>
+  (pages: MessagePage[] | undefined): MessagePage[] | undefined =>
+    pages?.map((p) => ({
+      ...p,
+      messages: p.messages.map((m) =>
+        m.id <= upTo && m.read_at === null && sentBy(m.sender_id) ? { ...m, read_at: readAt } : m,
+      ),
+    }))
+
+// POST /bookings/:id/messages/read: everything the counterpart sent up to
+// arg (a message id) is read. Refreshes the Chat tab badge; the thread cache
+// is updated by the caller with markReadInCache.
+export function useMarkRead(bookingId: number | null) {
+  const { mutate } = useSWRConfig()
+  return useSWRMutation<void, unknown, string | null, number>(
+    bookingId === null ? null : `/bookings/${bookingId}/messages/read`,
+    (path, { arg }) => api.post<void>(path, { up_to: arg }),
+    { onSuccess: () => void mutate('/chats/unread') },
+  )
+}
+
+export type SendMessageBody ={ body: string; photo: File | null }
 
 // POST /bookings/:id/messages (multipart): text, a photo, or both. The thread
 // cache is updated by the caller with addMessage.
