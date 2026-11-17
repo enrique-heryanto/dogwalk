@@ -47,6 +47,8 @@ type Booking struct {
 	RespondedAt          *time.Time `db:"responded_at"`
 
 	StartCode *string `db:"start_code"`
+	// StartFailures counts wrong start codes; Start refuses at maxStartFailures.
+	StartFailures int `db:"start_failures"`
 	// OwnerMissingAt is when the walker, at pickup, reported the owner
 	// missing (ReportOwnerMissing); nil if they didn't.
 	OwnerMissingAt *time.Time `db:"owner_missing_at"`

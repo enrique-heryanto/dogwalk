@@ -52,7 +52,7 @@
 --   payments  one per booking past awaiting_payment, derived like seed.sql's;
 --             ~5% also have an earlier abandoned (expired) checkout
 --   reviews   one per review flag set on a completed booking (~1% still owed)
---   earnings  per completed walk, late cancellation and owner no-show, at
+--   earnings  per completed walk and late cancellation, at
 --             internal/earning's 10% fee and 20% late penalty
 --   messages  on the bookings internal/chat opens a chat for (paid, and not
 --             rejected/expired): 70% of open chats and 25% of closed ones have
@@ -407,7 +407,7 @@ INSERT INTO bookings (
     code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
     address, latitude, longitude, instructions, total_price,
     requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
-    start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at,
+    start_code, start_failures, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at,
     cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late,
     owner_reviewed_at, walker_reviewed_at, created_at, updated_at
 )
@@ -571,7 +571,6 @@ s8 AS (
                    CASE
                        WHEN ck = 'unpaid' THEN NULL
                        WHEN ck = 'owner' AND cancelled >= s - interval '2 hours' THEN 25000::bigint
-                       WHEN ck = 'noshow_owner' THEN 25000::bigint
                        ELSE 50000::bigint
                    END
                -- A late walk's penalty, (50000 - 10% fee) * 20%, goes back to the owner.
@@ -605,6 +604,7 @@ SELECT pg_temp.code(g), owner_id, walker_id, dog_id, status, s, dur,
        CASE WHEN resp IS NOT NULL AND status <> 'rejected'
             THEN lpad(floor(pg_temp.rnd(g, 442) * 1000000)::int::text, 6, '0')
        END,
+       0,
        owner_missing, started, ended, ended_by, end_reminded,
        cancelled,
        CASE ck
@@ -632,8 +632,8 @@ FROM s8;
 -- ---------------------------------------------------------------- payments
 -- As seed.sql's pg_temp.book derives them: unpaid bookings get no row (their
 -- checkouts wouldn't exist in the Stripe emulator), a checkout closed unpaid
--- is `expired`, a refunded one `refunded` (in part for a late cancellation,
--- owner no-show or late walk), the rest `paid`.
+-- is `expired`, a refunded one `refunded` (in part for a late cancellation
+-- or late walk), the rest `paid`.
 
 -- An earlier abandoned checkout for ~5% of paid bookings.
 INSERT INTO payments (
@@ -705,16 +705,14 @@ WHERE walker_reviewed_at IS NOT NULL;
 -- ---------------------------------------------------------------- walker earnings
 -- internal/earning: fee 10% of gross, late penalty 20% of (gross - fee),
 -- integer math rounded down. gross is the price for a walk, and what the
--- owner didn't get back for a late cancellation or owner no-show.
+-- owner didn't get back for a late cancellation (an owner no-show is a full
+-- refund, so it earns nothing).
 
 INSERT INTO walker_earnings (walker_id, booking_id, kind, gross_amount, fee_amount, penalty_amount, amount, created_at)
 SELECT walker_id, id, kind, gross, gross * 10 / 100, penalty, gross - gross * 10 / 100 - penalty, created
 FROM (
     SELECT walker_id, id,
-           CASE WHEN status = 'completed' THEN 'walk'
-                WHEN cancelled_by = 'system' THEN 'owner_no_show'
-                ELSE 'late_cancellation'
-           END AS kind,
+           CASE WHEN status = 'completed' THEN 'walk' ELSE 'late_cancellation' END AS kind,
            CASE WHEN status = 'completed' THEN total_price ELSE total_price - refund_amount END AS gross,
            CASE WHEN status = 'completed' AND is_late THEN (total_price - total_price * 10 / 100) * 20 / 100 ELSE 0 END AS penalty,
            coalesce(ended_at, cancelled_at) AS created

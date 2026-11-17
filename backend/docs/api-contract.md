@@ -872,7 +872,8 @@ every minute, so a booking moves on even if nobody calls the API. Times use
 | Late | not started by `late_at` = min(T + 15 min, T + d) → `is_late: true`, owner can cancel for 100% |
 | "I'm here, owner isn't" | walker can report from T until `late_at`; owner must hand over the code by `owner_deadline_at` = min(R + 15 min, T + d) |
 | Walker no-show | not started by T + d → cancelled by the system, owner refunded 100% |
-| Owner no-show | reported and not started by `owner_deadline_at` → cancelled by the system, owner refunded 50%, walker earns the rest |
+| Owner no-show | reported and not started by `owner_deadline_at` → cancelled by the system, owner refunded 100%, walker earns nothing |
+| Start-code tries | 5 wrong codes per booking → `/start` refuses for good (`start_code_locked`); the walk ends like any unstarted one |
 | Ended early | walked < 80% of d → `ended_early: true`, `early_end_reason` required |
 | End reminder | still in progress at S + d + 15 min → walker reminded once |
 | Auto-end | still in progress at S + 2d → completed by the system (`ended_by: "system"`, no photo) |
@@ -917,6 +918,7 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
   "acceptance_deadline_at": "2026-10-13T10:25:00Z",
   "responded_at": "2026-10-13T10:12:00Z",
   "start_code": "481930",
+  "start_attempts_left": null,
   "owner_missing_at": null,
   "owner_deadline_at": null,
   "late_at": "2026-10-14T07:15:00Z",
@@ -947,6 +949,7 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 | `paid_at`, `acceptance_deadline_at` | set when the payment webhook confirms |
 | `responded_at` | set on accept/reject |
 | `start_code` | 6 digits, set on accept. **Only shown to the owner** — always `null` in the walker's view |
+| `start_attempts_left` | **Walker's view only** (`null` for the owner): wrong start codes left before `/start` refuses for good (5, down to 0) |
 | `owner_missing_at` | when the walker reported the owner missing; `null` if they didn't |
 | `owner_deadline_at` | while `confirmed` and reported: when the owner must have handed over the code by. `null` otherwise |
 | `late_at` | while `confirmed`, not late and not reported: when the walk becomes late (and reporting closes). `null` otherwise |
@@ -1217,8 +1220,9 @@ Declines a paid booking; the owner is refunded. No request body.
 The walker enters the start code the owner hands over at pickup (ST06); the
 walk moves to `in_progress`. Opens at T − 15 min and closes at T + d, or at
 `owner_deadline_at` if the walker reported the owner missing. Starting after
-`late_at` (without a report) sets `is_late: true`. A wrong code changes
-nothing and isn't counted.
+`late_at` (without a report) sets `is_late: true`. A wrong code is counted
+(`start_attempts_left` goes down); after 5, the walk can't be started, even with
+the right code, and is cancelled when the window closes.
 
 **Request** — `application/json`
 
@@ -1237,7 +1241,8 @@ nothing and isn't counted.
 | 409 | `booking_not_startable` | Status isn't `confirmed` (already started, cancelled, …) |
 | 409 | `too_early_to_start` | Before T − 15 min |
 | 409 | `start_window_closed` | At or after T + d, or `owner_deadline_at` once reported |
-| 409 | `invalid_start_code` | Code doesn't match |
+| 409 | `start_code_locked` | 5 wrong codes already entered |
+| 409 | `invalid_start_code` | Code doesn't match (counts as a try) |
 | 500 | `booking_start_failed` | |
 
 ### POST `/bookings/:id/owner-missing` — the booking's walker
@@ -1250,8 +1255,8 @@ late (`late_at`). From then on:
 - the owner is notified and must hand over the code by `owner_deadline_at` =
   min(R + 15 min, T + d);
 - if it's still not started by then, the system cancels it as an owner
-  no-show (`cancelled_by: "system"`, owner refunded 50%, walker earns the rest
-  as an `owner_no_show` earning).
+  no-show (`cancelled_by: "system"`, owner refunded in full, walker earns
+  nothing - the report is only their word, so it can't be what pays them).
 
 Reporting again changes nothing and returns the booking as it is.
 
@@ -1350,7 +1355,7 @@ Amounts are whole rupiah.
 |---|---|
 | `total_amount`, `earning_count` | the sum of `amount` and the number of entries over the **whole** ledger, the same on every page |
 | `next_cursor` | `null` on the last page; otherwise pass it as `before` to get the next page |
-| `kind` | `walk` (a completed walk, early or auto-ended included), `late_cancellation` (the owner cancelled inside the 50% window), `owner_no_show` (the owner never handed over the dog after the walker reported them missing) |
+| `kind` | `walk` (a completed walk, early or auto-ended included), `late_cancellation` (the owner cancelled inside the 50% window), `owner_no_show` (no longer recorded - owner no-shows are a full refund now; past rows keep it) |
 | `gross_amount` | what the platform kept for the booking: the price, or the price minus the owner's refund |
 | `fee_amount` | the platform's fee, `platform_fee_percent` of gross, rounded down |
 | `penalty_amount` | a late walk's penalty, `late_penalty_percent` of (gross − fee), refunded to the owner; `0` otherwise |
@@ -1903,6 +1908,7 @@ booking or chat into one. A push not delivered within 20 minutes is dropped.
 | `too_early_to_start` | 409 | Start |
 | `start_window_closed` | 409 | Start |
 | `invalid_start_code` | 409 | Start |
+| `start_code_locked` | 409 | Start |
 | `too_early_to_report` | 409 | Owner-missing |
 | `report_window_closed` | 409 | Owner-missing |
 | `booking_not_endable` | 409 | End |

@@ -45,14 +45,3 @@ func TestRecordWalk(t *testing.T) {
 		})
 	}
 }
-
-func TestRecordOwnerNoShow(t *testing.T) {
-	repo := &fakeRepo{}
-	if err := NewService(repo).RecordOwnerNoShow(context.Background(), 1, 2, 25_000); err != nil {
-		t.Fatal(err)
-	}
-	got := repo.created[0]
-	if got.Kind != KindOwnerNoShow || got.FeeAmount != 2_500 || got.PenaltyAmount != 0 || got.Amount != 22_500 {
-		t.Errorf("recorded %+v, want owner_no_show 25.000 - 2.500 fee = 22.500", got)
-	}
-}

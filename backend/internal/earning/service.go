@@ -57,14 +57,6 @@ func (s *Service) RecordLateCancellation(ctx context.Context, walkerID, bookingI
 	return s.record(ctx, walkerID, bookingID, KindLateCancellation, gross, 0)
 }
 
-// RecordOwnerNoShow records the walker's share of a walk cancelled because
-// the owner never handed over the dog after the walker reported them
-// missing (ST08): gross is what the platform kept (the price minus the
-// owner's refund), in whole rupiah. Called inside booking's transaction.
-func (s *Service) RecordOwnerNoShow(ctx context.Context, walkerID, bookingID, gross int64) error {
-	return s.record(ctx, walkerID, bookingID, KindOwnerNoShow, gross, 0)
-}
-
 func (s *Service) record(ctx context.Context, walkerID, bookingID int64, kind string, gross, penalty int64) error {
 	if gross <= 0 {
 		return apperr.Internal("earning_record_failed", "could not record the walker's earnings",

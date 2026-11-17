@@ -133,7 +133,7 @@ BEGIN
         code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
         address, latitude, longitude, instructions, total_price,
         requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
-        start_code, started_at, ended_at, cancelled_at, cancellation_reason, is_late,
+        start_code, start_failures, started_at, ended_at, cancelled_at, cancellation_reason, is_late,
         owner_reviewed_at, walker_reviewed_at, created_at, updated_at
     ) VALUES (
         code, o.id, pg_temp.uid(walker_email), d.id, status, scheduled, d.avg_walk_time_minutes,
@@ -141,7 +141,7 @@ BEGIN
         requested, requested + interval '30 minutes', paid, paid + interval '20 minutes', responded,
         CASE WHEN status IN ('confirmed', 'in_progress', 'completed')
              THEN lpad((abs(hashtext(code)::bigint) % 1000000)::text, 6, '0') END,
-        started, ended, cancelled, reason, late,
+        0, started, ended, cancelled, reason, late,
         owner_reviewed, walker_reviewed,
         requested,
         greatest(requested, paid, responded, started, ended, cancelled, owner_reviewed, walker_reviewed)

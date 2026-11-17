@@ -30,7 +30,7 @@ const bookingColumns = `
 	id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
 	address, latitude, longitude, instructions, total_price,
 	requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
-	start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+	start_code, start_failures, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
 	cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
 `
 
@@ -208,9 +208,9 @@ func (r *sqlxRepository) Create(ctx context.Context, n NewBooking) (Booking, err
 		INSERT INTO bookings (
 			code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
 			address, latitude, longitude, instructions, total_price, requested_at,
-			payment_deadline_at, is_late
+			payment_deadline_at, is_late, start_failures
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0)
 		ON CONFLICT (code) DO NOTHING
 		RETURNING id, created_at, updated_at
 	`
@@ -401,7 +401,7 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 		    start_code = $6, cancelled_at = $7, started_at = $8, ended_at = $9,
 		    end_photo_path = $10, early_end_reason = $11, cancellation_reason = $12,
 		    cancelled_by = $13, refund_amount = $14, is_late = $15,
-		    ended_by = $16, end_reminded_at = $17, owner_missing_at = $18, updated_at = now()
+		    ended_by = $16, end_reminded_at = $17, owner_missing_at = $18, start_failures = $19, updated_at = now()
 		WHERE id = $1
 		RETURNING updated_at
 	`
@@ -412,7 +412,7 @@ func (r *sqlxRepository) UpdateState(ctx context.Context, b Booking) (time.Time,
 		b.StartCode, b.CancelledAt, b.StartedAt, b.EndedAt,
 		b.EndPhotoPath, b.EarlyEndReason, b.CancellationReason,
 		b.CancelledBy, b.RefundAmount, b.IsLate,
-		b.EndedBy, b.EndRemindedAt, b.OwnerMissingAt,
+		b.EndedBy, b.EndRemindedAt, b.OwnerMissingAt, b.StartFailures,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

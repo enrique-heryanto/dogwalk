@@ -128,6 +128,7 @@ CREATE TABLE bookings (
 
     -- walk phase
     start_code             TEXT,                         -- set on accept; walker enters it to start (ST06)
+    start_failures         INTEGER NOT NULL,             -- wrong start codes entered; /start refuses after a limit (app-enforced)
     started_at             TIMESTAMPTZ,
     owner_missing_at       TIMESTAMPTZ,                  -- walker at pickup reported the owner missing ("I'm here, owner isn't")
     ended_at               TIMESTAMPTZ,

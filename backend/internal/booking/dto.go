@@ -64,6 +64,8 @@ type BookingResponse struct {
 	AcceptanceDeadlineAt *time.Time `json:"acceptance_deadline_at"`
 	RespondedAt          *time.Time `json:"responded_at"`
 	StartCode            *string    `json:"start_code"`
+	// StartAttemptsLeft is the walker's remaining start-code tries; null for the owner.
+	StartAttemptsLeft *int `json:"start_attempts_left"`
 	// The walker's "I'm here, owner isn't" (timeouts.go). owner_missing_at is
 	// when they reported it; owner_deadline_at is when the owner must have
 	// handed over the start code by, while the walk is still confirmed (else
@@ -146,6 +148,11 @@ func newBookingResponse(b Booking, p Party) BookingResponse {
 			late := lateFrom(b)
 			res.LateAt = &late
 		}
+	}
+
+	if p == PartyWalker {
+		left := max(maxStartFailures-b.StartFailures, 0)
+		res.StartAttemptsLeft = &left
 	}
 
 	if p == PartyOwner {

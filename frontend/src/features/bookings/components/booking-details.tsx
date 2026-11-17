@@ -111,10 +111,7 @@ export function BookingDetails({
             <p className="text-sm font-bold text-error">{walker.name} is at pickup</p>
             <p className="text-helper text-text-muted">
               Hand over the start code by {formatTime(booking.owner_deadline_at)}, or the walk is
-              cancelled
-              {booking.late_cancellation_refund !== null &&
-                ` and you'll get ${formatRupiah(booking.late_cancellation_refund)} back`}
-              .
+              cancelled and refunded.
             </p>
           </div>
         )}

@@ -108,6 +108,9 @@ export type Booking = {
   acceptance_deadline_at: string | null
   responded_at: string | null
   start_code: string | null // owner's view only; always null for the walker
+  // Walker's view only (null for the owner): start-code tries left. At 0 the
+  // walk can't be started and ends like any unstarted one.
+  start_attempts_left: number | null
   // The walker's "I'm here, owner isn't": when they reported the owner missing,
   // and, while still confirmed, when the owner must hand over the start code by
   // (the walk is cancelled as an owner no-show after). late_at: when an

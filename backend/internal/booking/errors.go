@@ -110,6 +110,10 @@ func errInvalidStartCode() *apperr.Error {
 	return apperr.Conflict("invalid_start_code", "that start code is incorrect")
 }
 
+func errStartCodeLocked() *apperr.Error {
+	return apperr.Conflict("start_code_locked", "too many wrong start codes - this walk can no longer be started")
+}
+
 // resolve passes an *apperr.Error from inside a transaction through as is,
 // and wraps anything else (a DB or commit failure) as an internal error with
 // the given code.

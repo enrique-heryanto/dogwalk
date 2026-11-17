@@ -27,8 +27,8 @@
 // walker at pickup whose owner hasn't shown can tap "I'm here, owner isn't"
 // (owner-missing) from scheduled_at until they'd be late: the walk can't be
 // late from then, and if the owner doesn't hand over the code within 15
-// minutes (capped at the slot end) it's cancelled by the system with the
-// late-cancellation split - 50% back to the owner, the rest the walker's.
+// minutes (capped at the slot end) it's cancelled by the system with a full
+// refund. The walker earns nothing for it: the report is their word alone.
 // State transitions are enforced in service.go, nowhere else.
 //
 // Consumer-declared interfaces, wired by internal/app:
@@ -67,7 +67,8 @@
 // retrying. Neither changes the booking; the webhook does. Payment owns the webhook route.
 // /start takes {"start_code"}, opens 15 minutes before scheduled_at and
 // closes when the slot ends, or at the owner's deadline once reported
-// missing (start_window_closed). /owner-missing takes no body; reporting
+// missing (start_window_closed). After maxStartFailures wrong codes it
+// refuses for good (start_code_locked). /owner-missing takes no body; reporting
 // twice is a no-op (too_early_to_report before scheduled_at,
 // report_window_closed once the walk is late).
 // /end is multipart: a required "photo" (stored under UPLOAD_DIR/walk-photos)

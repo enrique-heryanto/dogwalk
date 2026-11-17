@@ -10,8 +10,6 @@
 //	RecordWalk               a completed walk: its price (an early end included)
 //	RecordLateCancellation   the owner cancelled inside the late window: the
 //	                         part of the price the owner didn't get back
-//	RecordOwnerNoShow        the owner never handed over the dog after the
-//	                         walker reported them missing: the same share
 //
 // Either way the walker earns gross minus platformFeePercent of it. A late
 // walk (ST08) that still happened also loses latePenaltyPercent of what's

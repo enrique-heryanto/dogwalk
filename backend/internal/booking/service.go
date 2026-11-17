@@ -73,6 +73,10 @@ const (
 	// codes a single retry is already vanishingly rare.
 	bookingCodeAttempts = 5
 	startCodeDigits     = 6
+	// maxStartFailures is how many wrong start codes a booking takes before
+	// /start refuses for good: 5 guesses at 10^6 codes. A walk that can't
+	// start then ends like any other unstarted one (late, then no-show).
+	maxStartFailures = 5
 
 	// expireBatchSize caps how many lapsed bookings one expiry run handles;
 	// the worker's next tick picks up any remainder.
@@ -166,7 +170,6 @@ type Earnings interface {
 	// rupiah, for the owner's refund; 0 if it wasn't late.
 	RecordWalk(ctx context.Context, walkerID, bookingID, gross int64, late bool) (int64, error)
 	RecordLateCancellation(ctx context.Context, walkerID, bookingID, gross int64) error
-	RecordOwnerNoShow(ctx context.Context, walkerID, bookingID, gross int64) error
 }
 
 // PhotoStore keeps the end-of-walk photos (internal/platform/storage).
@@ -522,10 +525,13 @@ type StartParams struct {
 // whether or not CancelNoShows has got to it yet. A walk started late is
 // flagged is_late here if MarkLate hasn't yet (late.go).
 //
-// A wrong code changes nothing and isn't counted. There's no attempt limit
-// yet; only the booking's own walker can try at all.
+// A wrong code is counted and committed (only the booking's own walker can
+// try at all); after maxStartFailures of them the walk can't be started.
 func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
-	var started Booking
+	var (
+		started Booking
+		wrong   bool
+	)
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		b, err := s.lockBooking(ctx, PartyWalker, p.WalkerID, p.BookingID)
 		if err != nil {
@@ -545,8 +551,15 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 
 		// Constant time, so response timing doesn't leak how much of the
 		// code matched.
+		if b.StartFailures >= maxStartFailures {
+			return errStartCodeLocked()
+		}
 		if b.StartCode == nil || subtle.ConstantTimeCompare([]byte(*b.StartCode), []byte(p.StartCode)) != 1 {
-			return errInvalidStartCode()
+			// Commit the count: returning the error here would roll it back.
+			b.StartFailures++
+			_, err := s.repo.UpdateState(ctx, b)
+			wrong = true
+			return err
 		}
 
 		b.IsLate = isLate(b, now)
@@ -562,6 +575,9 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 	if err != nil {
 		return Booking{}, resolve(err, "booking_start_failed", "could not start the walk")
 	}
+	if wrong {
+		return Booking{}, errInvalidStartCode()
+	}
 
 	s.publishChange(ctx, started)
 	s.notifier.Notify(ctx, started.OwnerID, "walk_started",
@@ -573,8 +589,8 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 // ReportOwnerMissing is the walker at pickup tapping "I'm here, owner
 // isn't" (ST08, timeouts.go): from scheduled_at until the walk would be late.
 // The walk can't be late from then on, and the owner is told to hand over the
-// start code by ownerDeadline, or the walk is cancelled with the
-// late-cancellation split (CancelNoShows). Reporting twice changes nothing.
+// start code by ownerDeadline, or the walk is cancelled with a full refund
+// (CancelNoShows); the walker earns nothing for it. Reporting twice changes nothing.
 func (s *Service) ReportOwnerMissing(ctx context.Context, walkerID, bookingID int64) (Booking, error) {
 	var (
 		reported Booking
@@ -617,8 +633,8 @@ func (s *Service) ReportOwnerMissing(ctx context.Context, walkerID, bookingID in
 		s.publishChange(ctx, reported)
 		minutes := int(math.Ceil(ownerDeadline(reported).Sub(*reported.OwnerMissingAt).Minutes()))
 		s.notifier.Notify(ctx, reported.OwnerID, "owner_missing",
-			fmt.Sprintf("Your walker is at pickup for %s. Hand over the start code within %d minutes, or the walk is cancelled and you'll get %s back",
-				reported.Code, minutes, rupiah.Format(lateCancellationRefund(reported))), reported.ID)
+			fmt.Sprintf("Your walker is at pickup for %s. Hand over the start code within %d minutes, or the walk is cancelled and refunded",
+				reported.Code, minutes), reported.ID)
 	}
 
 	return reported, nil
@@ -1162,13 +1178,14 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 				return nil
 			}
 
+			// Full refund either way: the owner-missing report is the walker's
+			// word alone, so paying them for it would invite false reports.
 			ownerNoShow := b.OwnerMissingAt != nil
 			reason := "The walker didn't start the walk"
-			refund := b.TotalPrice
 			if ownerNoShow {
 				reason = "The owner didn't hand over the dog"
-				refund = lateCancellationRefund(b)
 			}
+			refund := b.TotalPrice
 			if err := s.payments.Refund(ctx, b.ID, refund, now); err != nil {
 				return err
 			}
@@ -1182,13 +1199,6 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 			if _, err := s.repo.UpdateState(ctx, b); err != nil {
 				return err
 			}
-			// The walker waited at pickup: they earn what the owner didn't
-			// get back (less the platform fee).
-			if ownerNoShow {
-				if err := s.earnings.RecordOwnerNoShow(ctx, b.WalkerID, b.ID, b.TotalPrice-refund); err != nil {
-					return err
-				}
-			}
 			done = true
 			return nil
 		})
@@ -1201,10 +1211,9 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 			s.publishChange(ctx, b)
 			if b.OwnerMissingAt != nil {
 				s.notifier.Notify(ctx, b.OwnerID, "owner_no_show",
-					fmt.Sprintf("You didn't hand over the dog for %s, so it was cancelled. %s has been refunded to you",
-						b.Code, rupiah.Format(*b.RefundAmount)), b.ID)
+					fmt.Sprintf("You didn't hand over the dog for %s, so it was cancelled. You've been refunded in full", b.Code), b.ID)
 				s.notifier.Notify(ctx, b.WalkerID, "owner_no_show",
-					fmt.Sprintf("The owner never showed up for %s, so it was cancelled. You've earned your share", b.Code), b.ID)
+					fmt.Sprintf("The owner never showed up for %s, so it was cancelled", b.Code), b.ID)
 				continue
 			}
 			s.notifier.Notify(ctx, b.OwnerID, "walk_no_show",

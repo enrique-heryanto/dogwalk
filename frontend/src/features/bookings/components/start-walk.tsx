@@ -30,7 +30,8 @@ import { isLate } from '../status'
 // walk (is_late) says so. From the scheduled time until they'd be late, the
 // walker can also tap "I'm here, owner isn't": the owner then has until
 // owner_deadline_at to hand over the code, or the walk is cancelled and the
-// walker gets their share. Once started, the booking's status moves on and
+// owner refunded (the walker earns nothing, so there's nothing to fake). After
+// too many wrong codes (start_attempts_left 0) the walk can't be started. Once started, the booking's status moves on and
 // the page stops showing this.
 export function StartWalk({ booking }: { booking: BookingListItem }) {
   const [open, setOpen] = useState(false)
@@ -42,6 +43,18 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
   const waiting = booking.owner_deadline_at !== null
   const late = isLate(booking, now)
 
+  if (booking.start_attempts_left === 0) {
+    return (
+      <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
+        <p className="text-sm font-bold text-error">Too many wrong codes</p>
+        <p className="text-helper text-text-muted">
+          This walk can't be started any more. It will be cancelled at{' '}
+          {formatTime(new Date(startClosesAt(booking)).toISOString())} and {owner} refunded in full.
+        </p>
+      </div>
+    )
+  }
+
   if (now >= startClosesAt(booking)) {
     return (
       <div className="flex flex-col gap-0.5 rounded-2xl bg-apricot-soft p-4" role="status">
@@ -50,7 +63,7 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
         </p>
         <p className="text-helper text-text-muted">
           {waiting
-            ? "The walk will be cancelled and you'll get your share."
+            ? `The walk will be cancelled and ${owner} refunded in full.`
             : `This walk's time slot is over, so it can't be started any more. It will be cancelled and ${owner} refunded in full.`}
         </p>
       </div>
@@ -77,7 +90,7 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
         {waiting && booking.owner_deadline_at && (
           <p className="text-helper text-text-muted">
             If they don't hand it over by {formatTime(booking.owner_deadline_at)}, the walk is
-            cancelled and you get your share.
+            cancelled and {owner} refunded in full.
           </p>
         )}
         {late && (
@@ -115,6 +128,14 @@ export function StartWalk({ booking }: { booking: BookingListItem }) {
   )
 }
 
+// The error replaces the field's hint, so it carries the count. The server
+// just used up one of the tries the booking (fetched before it) showed.
+function triesLeftAfterMiss(left: number | null) {
+  if (left === null) return ''
+  const after = Math.max(left - 1, 0)
+  return ` ${after} ${after === 1 ? 'try' : 'tries'} left.`
+}
+
 function StartWalkForm({
   booking,
   opensAt,
@@ -139,17 +160,18 @@ function StartWalkForm({
     try {
       await start.trigger({ start_code })
     } catch (error) {
-      // Started, cancelled or otherwise moved on since the page loaded:
-      // refetch to show where it is now.
-      if (error instanceof ApiError && error.code === 'booking_not_startable') {
+      const code = error instanceof ApiError ? error.code : undefined
+      // Started, cancelled or out of tries since the page loaded, or a wrong
+      // code used up a try: refetch to show where it is now.
+      if (code === 'booking_not_startable' || code === 'start_code_locked' || code === 'invalid_start_code') {
         void mutate(`/bookings/${booking.id}`)
         void mutate('/bookings')
-        return
       }
+      if (code === 'booking_not_startable' || code === 'start_code_locked') return
       const onField = handleServerError(error, {
         invalid_start_code: {
           field: 'start_code',
-          message: `That code doesn't match. Check it with ${booking.owner.name}.`,
+          message: `That code doesn't match. Check it with ${booking.owner.name}.${triesLeftAfterMiss(booking.start_attempts_left)}`,
         },
       })
       if (onField) return
@@ -165,6 +187,11 @@ function StartWalkForm({
         autoComplete="one-time-code"
         maxLength={6}
         autoFocus
+        hint={
+          booking.start_attempts_left === null
+            ? undefined
+            : `${booking.start_attempts_left} ${booking.start_attempts_left === 1 ? 'try' : 'tries'} left`
+        }
         error={errorFor('start_code')}
         {...register('start_code')}
       />

@@ -14,8 +14,8 @@ import "time"
 //     scheduled_at until the walk would be late (ReportOwnerMissing). The walk
 //     then can't be late, and the owner has ownerWait to hand over the start
 //     code, capped at the slot end (ownerDeadline). If they don't, the system
-//     cancels it with the late-cancellation split (cancellation.go): the
-//     owner gets that share back, the walker earns the rest.
+//     cancels it with a full refund and the walker earns nothing: the report
+//     is only their word, so paying for it would invite false ones.
 //   - Unfinished: a walk in progress endReminderAfter past its planned end
 //     reminds the walker once (RemindUnended). One still running
 //     autoEndFactor times its duration after starting is completed by the
