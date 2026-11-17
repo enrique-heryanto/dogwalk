@@ -1,6 +1,6 @@
 # Backend architecture
 
-Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Consumed by the React client. To run it, see [../README.md](../README.md).
+Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Consumed by the React client.
 
 ## Layout
 
