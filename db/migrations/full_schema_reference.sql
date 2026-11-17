@@ -83,7 +83,7 @@ CREATE TABLE dogs (
     -- matchmaking attributes; allowed values are checked in app
     size                  TEXT NOT NULL,        -- 'toy' | 'small' | 'medium' | 'large' | 'giant'
     energy_level          TEXT NOT NULL,        -- 'low' | 'moderate' | 'high' | 'very_high'
-    leash_behavior        TEXT NOT NULL,        -- 'calm' | 'pulls' | 'lunges' | 'reactive'
+    leash_behavior        TEXT NOT NULL,        -- 'calm' | 'pulls' | 'lunges'
     temperament           TEXT NOT NULL,        -- 'independent' | 'stubborn' | 'aloof'
     is_reactive           BOOLEAN NOT NULL,
     is_escape_artist      BOOLEAN NOT NULL,

@@ -255,7 +255,7 @@ INSERT INTO walker_profiles (
      '{stubborn}', '{young,adult}', false, false, true, pg_temp.home('ana@dogwalk.test'), now() - interval '20 days', now() - interval '20 days'),
     -- Handles everything.
     (pg_temp.uid('budi@dogwalk.test'), 10, '{toy,small,medium,large,giant}', '{low,moderate,high,very_high}',
-     '{calm,pulls,lunges,reactive}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
+     '{calm,pulls,lunges}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
      pg_temp.home('budi@dogwalk.test'), now() - interval '89 days', now() - interval '89 days'),
     -- Paused; handled_temperaments empty (it's ranking-only, so empty is valid).
     (pg_temp.uid('citra@dogwalk.test'), 5, '{toy,small}', '{low,moderate}', '{calm}',
@@ -264,7 +264,7 @@ INSERT INTO walker_profiles (
      '{independent}', '{adult}', false, true, true, pg_temp.home('fajar@dogwalk.test'), now() - interval '39 days', now() - interval '39 days'),
     -- Max radius, but in Bandung: out of range for every Jakarta booking.
     (pg_temp.uid('hadi@dogwalk.test'), 50, '{toy,small,medium,large,giant}', '{low,moderate,high,very_high}',
-     '{calm,pulls,lunges,reactive}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
+     '{calm,pulls,lunges}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
      pg_temp.home('hadi@dogwalk.test'), now() - interval '19 days', now() - interval '19 days');
 
 -- ---------------------------------------------------------------- dogs

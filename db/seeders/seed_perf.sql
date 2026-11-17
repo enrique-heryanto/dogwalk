@@ -225,7 +225,7 @@ INSERT INTO walker_profiles (
     accepting_bookings, location, created_at, updated_at
 )
 SELECT u.id, v.radius, '{toy,small,medium,large,giant}', '{low,moderate,high,very_high}',
-       '{calm,pulls,lunges,reactive}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
+       '{calm,pulls,lunges}', '{independent,stubborn,aloof}', '{young,adult,senior}', true, true, true,
        ST_SetSRID(ST_MakePoint(u.longitude::float8, u.latitude::float8), 4326)::geography,
        u.created_at, u.created_at
 FROM users AS u
@@ -299,7 +299,7 @@ SELECT u.id,
        END,
        pg_temp.subset1('{toy,small,medium,large,giant}', 0.6, u.id, 210),
        pg_temp.subset1('{low,moderate,high,very_high}', 0.6, u.id, 211),
-       pg_temp.subset1('{calm,pulls,lunges,reactive}', 0.5, u.id, 212),
+       pg_temp.subset1('{calm,pulls,lunges}', 0.5, u.id, 212),
        pg_temp.subset('{independent,stubborn,aloof}', 0.5, u.id, 213),   -- ranking only, may be empty
        pg_temp.subset1('{young,adult,senior}', 0.7, u.id, 214),
        pg_temp.rnd(u.id, 204) < 0.30,
@@ -331,7 +331,7 @@ SELECT owner_id,
        pg_temp.pick('{low,moderate,high,very_high}'::text[], k, 304),
        leash,
        pg_temp.pick('{independent,stubborn,aloof}'::text[], k, 305),
-       leash = 'reactive' OR pg_temp.rnd(k, 306) < 0.05,
+       pg_temp.rnd(k, 306) < 0.15,
        pg_temp.rnd(k, 307) < 0.08,
        pg_temp.pick('{20,30,45,60,90}'::int[], k, 308),
        CASE WHEN pg_temp.rnd(k, 309) < 0.2 THEN 'One small treat after the walk is fine.' ELSE '' END,
@@ -344,7 +344,7 @@ SELECT owner_id,
 FROM (
     SELECT u.id AS owner_id, u.id * 8 + i AS k,
            1 + floor(pg_temp.rnd(u.id * 8 + i, 320) * 15)::int AS breed,
-           ('{calm,calm,calm,calm,pulls,pulls,pulls,lunges,lunges,reactive}'::text[])
+           ('{calm,calm,calm,calm,pulls,pulls,pulls,lunges,lunges,lunges}'::text[])
                [1 + floor(pg_temp.rnd(u.id * 8 + i, 321) * 10)::int] AS leash,
            u.created_at + interval '60 days' * pg_temp.rnd(u.id * 8 + i, 322) AS created
     FROM users AS u

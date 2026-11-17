@@ -25,7 +25,6 @@ export const leashIcons: Record<LeashBehavior, LucideIcon> = {
   calm: Feather,
   pulls: Wind,
   lunges: Zap,
-  reactive: ShieldAlert,
 }
 
 export const temperamentIcons: Record<Temperament, LucideIcon> = {

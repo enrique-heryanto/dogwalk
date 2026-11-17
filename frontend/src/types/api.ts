@@ -35,7 +35,7 @@ export type Profile = {
 
 export type DogSize = 'toy' | 'small' | 'medium' | 'large' | 'giant'
 export type EnergyLevel = 'low' | 'moderate' | 'high' | 'very_high'
-export type LeashBehavior = 'calm' | 'pulls' | 'lunges' | 'reactive'
+export type LeashBehavior = 'calm' | 'pulls' | 'lunges'
 export type Temperament = 'independent' | 'stubborn' | 'aloof'
 export type AgeGroup = 'young' | 'adult' | 'senior'
 export type DogSex = 'male' | 'female'

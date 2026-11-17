@@ -39,7 +39,6 @@ export const leashBehaviors: readonly TraitOption<LeashBehavior>[] = [
   { value: 'calm', label: 'Calm', description: 'Walks nicely beside you' },
   { value: 'pulls', label: 'Pulls', description: 'Leans into the leash' },
   { value: 'lunges', label: 'Lunges', description: 'Jumps at things that catch their eye' },
-  { value: 'reactive', label: 'Reactive', description: 'Barks or lunges at dogs or people' },
 ]
 
 export const temperaments: readonly TraitOption<Temperament>[] = [

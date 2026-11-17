@@ -65,7 +65,7 @@ type WalkerProfileRequest struct {
 	ServiceRadiusKm       int      `json:"service_radius_km" binding:"required,min=1,max=50"`
 	AcceptedSizes         []string `json:"accepted_sizes" binding:"required,min=1,unique,dive,oneof=toy small medium large giant"`
 	AcceptedEnergyLevels  []string `json:"accepted_energy_levels" binding:"required,min=1,unique,dive,oneof=low moderate high very_high"`
-	HandledLeashBehaviors []string `json:"handled_leash_behaviors" binding:"required,min=1,unique,dive,oneof=calm pulls lunges reactive"`
+	HandledLeashBehaviors []string `json:"handled_leash_behaviors" binding:"required,min=1,unique,dive,oneof=calm pulls lunges"`
 	HandledTemperaments   []string `json:"handled_temperaments" binding:"required,unique,dive,oneof=independent stubborn aloof"`
 	AcceptedAgeGroups     []string `json:"accepted_age_groups" binding:"required,min=1,unique,dive,oneof=young adult senior"`
 	HandlesReactiveDogs   *bool    `json:"handles_reactive_dogs" binding:"required"`

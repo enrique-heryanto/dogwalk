@@ -20,7 +20,7 @@ type DogRequest struct {
 	BirthDate          string  `json:"birth_date" binding:"required,datetime=2006-01-02"`
 	Size               string  `json:"size" binding:"required,oneof=toy small medium large giant"`
 	EnergyLevel        string  `json:"energy_level" binding:"required,oneof=low moderate high very_high"`
-	LeashBehavior      string  `json:"leash_behavior" binding:"required,oneof=calm pulls lunges reactive"`
+	LeashBehavior      string  `json:"leash_behavior" binding:"required,oneof=calm pulls lunges"`
 	Temperament        string  `json:"temperament" binding:"required,oneof=independent stubborn aloof"`
 	IsReactive         *bool   `json:"is_reactive" binding:"required"`
 	IsEscapeArtist     *bool   `json:"is_escape_artist" binding:"required"`
