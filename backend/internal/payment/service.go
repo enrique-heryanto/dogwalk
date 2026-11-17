@@ -226,7 +226,8 @@ func (s *Service) MarkPaid(ctx context.Context, paymentID int64, paidAt time.Tim
 // call fails, returning the error rolls the row back too, and the idempotency
 // key makes the retry safe at the provider.
 //
-// shortcut: a commit that fails after the provider call succeeds leaves the owner refunded but the booking active; upgrade to an outbox (the tx only records a pending refund, a worker sends it to the provider after commit and retries) before running at real volume.
+// shortcut: a commit that fails after the provider call succeeds leaves the owner refunded but the booking active;
+// upgrade to an outbox (the tx only records a pending refund, a worker sends it to the provider after commit and retries) before running at real volume.
 func (s *Service) Refund(ctx context.Context, bookingID, amount int64, refundedAt time.Time) error {
 	p, err := s.repo.FindLive(ctx, bookingID)
 	if err != nil || p.Status != StatusPaid {
