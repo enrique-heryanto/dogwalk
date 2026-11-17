@@ -335,7 +335,7 @@ docker compose down -v                        # also wipes the DB and uploads vo
 ```
 
 - Backend env is set in `compose.yaml` (`x-backend-env`), not read from `backend/.env`.
-- Host ports default to 80 (gateway) / 8080 / 4000 / 5433 / 8090 (asynqmon, the push queue's web UI, localhost only). Override them with `FRONTEND_PORT`, `API_PORT`, `STRIPE_PORT`, `DB_PORT`, `ASYNQMON_PORT` (e.g. when the non-Docker stack is running).
+- Host ports default to 80 (gateway) / 4000 / 5433 / 8090 (asynqmon, the push queue's web UI, localhost only). The API has no host port: reach it through the gateway (`http://localhost/api/...`) so the gateway's auth rate limit can't be bypassed. Override them with `FRONTEND_PORT`, `STRIPE_PORT`, `DB_PORT`, `ASYNQMON_PORT` (e.g. when the non-Docker stack is running).
 - The emulator seed for Docker is `dogwalk/stripe-emulator/emulate.config.yaml`. Its webhook targets `http://api:8080`.
 
 ## Payments
