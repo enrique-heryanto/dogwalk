@@ -80,6 +80,13 @@ const (
 
 	// expireBatchSize caps how many lapsed bookings one expiry run handles;
 	// the worker's next tick picks up any remainder.
+	//
+	// shortcut: the sweeps poll, so each handles at most 100 bookings a minute
+	// however many workers run (they split the same oldest 100), and a booking
+	// that keeps failing stays at the head of every batch. At scale, enqueue an
+	// asynq task per deadline (ProcessAt, unique per booking) for per-task
+	// retries and real horizontal scaling, and keep these sweeps on a slower
+	// tick as the safety net for tasks lost between commit and enqueue.
 	expireBatchSize = 100
 )
 
@@ -105,6 +112,7 @@ type Repository interface {
 	Get(ctx context.Context, userID, id int64) (ListedBooking, error)
 	GetForUpdate(ctx context.Context, p Party, userID, id int64) (Booking, error)
 	GetForUpdateByID(ctx context.Context, id int64) (Booking, error)
+	GetForUpdateByIDSkipLocked(ctx context.Context, id int64) (Booking, error)
 	ListActive(ctx context.Context, userID int64) ([]ListedBooking, error)
 	ListPast(ctx context.Context, userID int64, before *pagination.TimeID, limit int) ([]ListedBooking, error)
 	UpdateState(ctx context.Context, b Booking) (time.Time, error)
@@ -1011,8 +1019,12 @@ func (s *Service) ExpireUnpaid(ctx context.Context) (int, error) {
 	)
 	for _, id := range ids {
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-			b, err := s.repo.GetForUpdateByID(ctx, id)
+			b, err := s.repo.GetForUpdateByIDSkipLocked(ctx, id)
 			if err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Paid or cancelled since it was listed.
@@ -1057,7 +1069,11 @@ func (s *Service) ExpirePending(ctx context.Context) (int, error) {
 		done := false
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 			var err error
-			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+			if b, err = s.repo.GetForUpdateByIDSkipLocked(ctx, id); err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Answered since it was listed.
@@ -1112,7 +1128,11 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 		done := false
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 			var err error
-			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+			if b, err = s.repo.GetForUpdateByIDSkipLocked(ctx, id); err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Started, cancelled, flagged or the owner reported missing
@@ -1169,7 +1189,11 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 		done := false
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 			var err error
-			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+			if b, err = s.repo.GetForUpdateByIDSkipLocked(ctx, id); err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Started or cancelled since it was listed.
@@ -1244,7 +1268,11 @@ func (s *Service) RemindUnended(ctx context.Context) (int, error) {
 		done := false
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 			var err error
-			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+			if b, err = s.repo.GetForUpdateByIDSkipLocked(ctx, id); err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Ended or reminded since it was listed.
@@ -1294,7 +1322,11 @@ func (s *Service) AutoEnd(ctx context.Context) (int, error) {
 		done := false
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 			var err error
-			if b, err = s.repo.GetForUpdateByID(ctx, id); err != nil {
+			if b, err = s.repo.GetForUpdateByIDSkipLocked(ctx, id); err != nil {
+				// Another worker has it; it handles the booking.
+				if errors.Is(err, ErrBookingNotFound) {
+					return nil
+				}
 				return err
 			}
 			// Ended since it was listed.

@@ -297,6 +297,15 @@ func (r *sqlxRepository) GetForUpdateByID(ctx context.Context, id int64) (Bookin
 	return r.getOne(ctx, query, id)
 }
 
+// GetForUpdateByIDSkipLocked is GetForUpdateByID for the worker sweeps: a
+// booking another worker already holds is skipped (ErrBookingNotFound), not
+// waited on, so parallel workers spread over the batch instead of queueing
+// behind each other's Stripe calls.
+func (r *sqlxRepository) GetForUpdateByIDSkipLocked(ctx context.Context, id int64) (Booking, error) {
+	const query = `SELECT ` + bookingColumns + ` FROM bookings WHERE id = $1 FOR UPDATE SKIP LOCKED`
+	return r.getOne(ctx, query, id)
+}
+
 func (r *sqlxRepository) getOne(ctx context.Context, query string, args ...any) (Booking, error) {
 	var b Booking
 	if err := sqlx.GetContext(ctx, r.ext(ctx), &b, query, args...); err != nil {
