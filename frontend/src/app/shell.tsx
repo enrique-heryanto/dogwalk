@@ -1,11 +1,13 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router'
+import { useSWRConfig } from 'swr'
 import { AppShell } from '@/components/layouts/app-shell'
 import { paths } from '@/config/paths'
 import { useBookings } from '@/features/bookings/api'
-import { toReviewCount } from '@/features/bookings/status'
+import { incomingRequests, toReviewCount } from '@/features/bookings/status'
 import { useUnreadCount } from '@/features/chat/api'
 import { useMe } from '@/features/profile/api'
+import { useNow } from '@/hooks/use-now'
 import { usePageVisible } from '@/hooks/use-page-visible'
 import { syncPushSubscription } from '@/lib/push'
 import { useRealtimeEvent } from '@/lib/realtime'
@@ -25,14 +27,20 @@ export function SignedInShell() {
   )
 }
 
-// Inside RealtimeProvider so it can listen for events. History counts the
-// finished walks still waiting on the caller's review; Chat counts unread
-// messages, refetched on chat.message and on our own chat.read.
+// Inside RealtimeProvider so it can listen for events. Home counts open
+// requests waiting on the caller as a walker; History counts the finished
+// walks still waiting on the caller's review; Chat counts unread messages,
+// refetched on chat.message and on our own chat.read.
 function Shell() {
   const bookings = useBookings()
   const me = useMe()
   const unread = useUnreadCount()
+  const { mutate } = useSWRConfig()
+  // Drops a request from the badge once its window closes.
+  const now = useNow()
   const toReview = bookings.data && me.data ? toReviewCount(bookings.data, me.data.id) : 0
+  const requests =
+    bookings.data && me.data ? incomingRequests(bookings.data, me.data.id, now).length : 0
   const unreadCount = unread.data?.count ?? 0
 
   const { pathname } = useLocation()
@@ -51,9 +59,20 @@ function Shell() {
     if (r.reader_id === me.data?.id) void unread.mutate()
   })
 
+  // Refreshes every page showing the booking: the list (Home, requests,
+  // history, these badges) and its own page.
+  useRealtimeEvent('booking.changed', (e) => {
+    void bookings.mutate()
+    void mutate(`/bookings/${e.booking_id}`)
+  })
+
   return (
     <AppShell
       badges={{
+        [paths.home]: {
+          count: requests,
+          label: `${requests} walk ${requests === 1 ? 'request' : 'requests'} to answer`,
+        },
         [paths.history]: {
           count: toReview,
           label: `${toReview} ${toReview === 1 ? 'walk' : 'walks'} to review`,

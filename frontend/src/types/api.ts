@@ -343,6 +343,12 @@ export type Message = {
 
 // Payload of the chat.read event, sent to both parties: reader_id has read the
 // other party's messages in booking_id with id <= up_to, at read_at.
+// booking.changed: a paid booking the caller is on changed (status, late
+// flag, owner reported missing). It's refetched for the rest.
+export type BookingChanged = {
+  booking_id: number
+}
+
 export type ChatRead = {
   booking_id: number
   reader_id: number

@@ -273,3 +273,9 @@ func newBookingListItemResponse(b ListedBooking, userID int64) BookingListItemRe
 		},
 	}
 }
+
+// changedEvent is the booking.changed realtime payload. Clients refetch the
+// booking for the rest.
+type changedEvent struct {
+	BookingID int64 `json:"booking_id"`
+}

@@ -40,6 +40,9 @@ type Services struct {
 	Review       *review.Service
 	Matchmaking  *matchmaking.Service
 	Notification *notification.Service
+	// Realtime publishes from any process; only Wire (the API) starts it to
+	// deliver to open streams.
+	Realtime *realtime.RedisBroker
 }
 
 // WireServices builds every domain service and satisfies the interfaces they
@@ -74,15 +77,18 @@ func WireServices(cfg config.Config, db *sqlx.DB, rdb *goredis.Client) Services 
 		}),
 	)
 
+	broker := realtime.NewRedisBroker(rdb)
+
 	bookingService := booking.NewService(booking.Deps{
-		Repo:     booking.NewRepository(db),
-		Tx:       postgres.NewTxManager(db),
-		Payments: paymentService,
-		Reviews:  reviewService,
-		Notifier: notificationService,
-		Photos:   fileStore,
-		Earnings: earningService,
-		Clock:    clock.Real{},
+		Repo:      booking.NewRepository(db),
+		Tx:        postgres.NewTxManager(db),
+		Payments:  paymentService,
+		Reviews:   reviewService,
+		Notifier:  notificationService,
+		Publisher: broker,
+		Photos:    fileStore,
+		Earnings:  earningService,
+		Clock:     clock.Real{},
 	})
 
 	matchmakingService := matchmaking.NewService(matchmaking.NewRepository(db), bookingService, clock.Real{})
@@ -97,6 +103,7 @@ func WireServices(cfg config.Config, db *sqlx.DB, rdb *goredis.Client) Services 
 		Review:       reviewService,
 		Matchmaking:  matchmakingService,
 		Notification: notificationService,
+		Realtime:     broker,
 	}
 }
 
@@ -105,7 +112,7 @@ func WireServices(cfg config.Config, db *sqlx.DB, rdb *goredis.Client) Services 
 func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Client, srv *server.Server) error {
 	s := WireServices(cfg, db, rdb)
 
-	broker := realtime.NewRedisBroker(rdb)
+	broker := s.Realtime
 	if err := broker.Start(ctx); err != nil {
 		return err
 	}
@@ -127,7 +134,7 @@ func Wire(ctx context.Context, cfg config.Config, db *sqlx.DB, rdb *goredis.Clie
 	matchmaking.NewHandler(s.Matchmaking).RegisterRoutes(authed)
 	notification.NewHandler(s.Notification, cfg.VAPID.PublicKey).RegisterRoutes(authed)
 	realtime.NewHandler(broker).RegisterRoutes(authed)
-	// Chat is API-only: it pushes through the broker, which the worker doesn't run.
+	// Chat is API-only: nothing in the worker sends messages.
 	chatService := chat.NewService(chat.NewRepository(db), storage.NewLocalStore(cfg.UploadDir), broker, s.Notification, clock.Real{})
 	chat.NewHandler(chatService).RegisterRoutes(authed)
 	return nil

@@ -137,6 +137,17 @@ type Notifier interface {
 	Notify(ctx context.Context, userID int64, kind, message string, bookingID int64)
 }
 
+// Publisher pushes an event to one user's open tabs (internal/realtime), so
+// a page on screen updates without a reload. Push notifications skip focused
+// tabs, so this is how an open app hears about a change.
+type Publisher interface {
+	Publish(ctx context.Context, userID int64, typ string, data any) error
+}
+
+// eventChanged tells a booking's owner and walker it changed (status, a late
+// flag, an owner reported missing); clients refetch it.
+const eventChanged = "booking.changed"
+
 // Earnings records what a walk paid its walker in the earnings ledger
 // (earning). Both join the caller's transaction, so an earning is written
 // with the transition that earned it. Amounts are the gross, whole rupiah;
@@ -157,14 +168,15 @@ type PhotoStore interface {
 
 // Deps are the Service's collaborators, all wired by internal/app.
 type Deps struct {
-	Repo     Repository
-	Tx       TxRunner
-	Payments PaymentProcessor
-	Reviews  ReviewGate
-	Notifier Notifier
-	Photos   PhotoStore
-	Earnings Earnings
-	Clock    clock.Clock
+	Repo      Repository
+	Tx        TxRunner
+	Payments  PaymentProcessor
+	Reviews   ReviewGate
+	Notifier  Notifier
+	Publisher Publisher
+	Photos    PhotoStore
+	Earnings  Earnings
+	Clock     clock.Clock
 }
 
 type CreateParams struct {
@@ -179,26 +191,28 @@ type CreateParams struct {
 }
 
 type Service struct {
-	repo     Repository
-	tx       TxRunner
-	payments PaymentProcessor
-	reviews  ReviewGate
-	notifier Notifier
-	photos   PhotoStore
-	earnings Earnings
-	clock    clock.Clock
+	repo      Repository
+	tx        TxRunner
+	payments  PaymentProcessor
+	reviews   ReviewGate
+	notifier  Notifier
+	publisher Publisher
+	photos    PhotoStore
+	earnings  Earnings
+	clock     clock.Clock
 }
 
 func NewService(d Deps) *Service {
 	return &Service{
-		repo:     d.Repo,
-		tx:       d.Tx,
-		payments: d.Payments,
-		reviews:  d.Reviews,
-		notifier: d.Notifier,
-		photos:   d.Photos,
-		earnings: d.Earnings,
-		clock:    d.Clock,
+		repo:      d.Repo,
+		tx:        d.Tx,
+		payments:  d.Payments,
+		reviews:   d.Reviews,
+		notifier:  d.Notifier,
+		publisher: d.Publisher,
+		photos:    d.Photos,
+		earnings:  d.Earnings,
+		clock:     d.Clock,
 	}
 }
 
@@ -419,6 +433,7 @@ func (s *Service) ConfirmPayment(ctx context.Context, bookingID, paymentID int64
 
 	switch {
 	case accepted:
+		s.publishChange(ctx, b)
 		s.notifier.Notify(ctx, b.WalkerID, "booking_request",
 			fmt.Sprintf("New walk request %s - respond within %d minutes", b.Code, int(acceptanceWindow.Minutes())), b.ID)
 	case refunded:
@@ -463,6 +478,7 @@ func (s *Service) Accept(ctx context.Context, walkerID, bookingID int64) (Bookin
 		return Booking{}, resolve(err, "booking_accept_failed", "could not accept the booking")
 	}
 
+	s.publishChange(ctx, accepted)
 	s.notifier.Notify(ctx, accepted.OwnerID, "booking_accepted",
 		fmt.Sprintf("Your walk %s was accepted", accepted.Code), accepted.ID)
 
@@ -524,6 +540,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (Booking, error) {
 		return Booking{}, resolve(err, "booking_start_failed", "could not start the walk")
 	}
 
+	s.publishChange(ctx, started)
 	s.notifier.Notify(ctx, started.OwnerID, "walk_started",
 		fmt.Sprintf("Walk %s has started", started.Code), started.ID)
 
@@ -574,6 +591,7 @@ func (s *Service) ReportOwnerMissing(ctx context.Context, walkerID, bookingID in
 	}
 
 	if changed {
+		s.publishChange(ctx, reported)
 		minutes := int(math.Ceil(ownerDeadline(reported).Sub(*reported.OwnerMissingAt).Minutes()))
 		s.notifier.Notify(ctx, reported.OwnerID, "owner_missing",
 			fmt.Sprintf("Your walker is at pickup for %s. Hand over the start code within %d minutes, or the walk is cancelled and you'll get %s back",
@@ -656,6 +674,7 @@ func (s *Service) End(ctx context.Context, p EndParams) (Booking, error) {
 		return Booking{}, resolve(err, "booking_end_failed", "could not end the walk")
 	}
 
+	s.publishChange(ctx, ended)
 	msg := fmt.Sprintf("Walk %s is done", ended.Code)
 	if endedEarly(ended) {
 		msg = fmt.Sprintf("Walk %s ended early (%d of %d min)", ended.Code, walkedMinutes(ended), ended.DurationMinutes)
@@ -744,6 +763,7 @@ func (s *Service) Reject(ctx context.Context, walkerID, bookingID int64) (Bookin
 		return Booking{}, resolve(err, "booking_reject_failed", "could not reject the booking")
 	}
 
+	s.publishChange(ctx, rejected)
 	s.notifier.Notify(ctx, rejected.OwnerID, "booking_rejected",
 		fmt.Sprintf("Your walk %s was declined and refunded", rejected.Code), rejected.ID)
 
@@ -846,6 +866,10 @@ func (s *Service) Cancel(ctx context.Context, p CancelParams) (Booking, error) {
 		return Booking{}, resolve(err, "booking_cancel_failed", "could not cancel the booking")
 	}
 
+	// An unpaid booking is the owner's alone, and they cancelled it here.
+	if cancelled.PaidAt != nil {
+		s.publishChange(ctx, cancelled)
+	}
 	switch {
 	case *cancelled.CancelledBy == sideWalker:
 		s.notifier.Notify(ctx, cancelled.OwnerID, "booking_cancelled",
@@ -1021,6 +1045,7 @@ func (s *Service) ExpirePending(ctx context.Context) (int, error) {
 		}
 		if done {
 			expired++
+			s.publishChange(ctx, b)
 			s.notifier.Notify(ctx, b.OwnerID, "booking_expired",
 				fmt.Sprintf("The walker didn't respond to %s in time; you've been refunded", b.Code), b.ID)
 		}
@@ -1070,6 +1095,7 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 		}
 		if done {
 			marked++
+			s.publishChange(ctx, b)
 			s.notifier.Notify(ctx, b.OwnerID, "walk_late",
 				fmt.Sprintf("Your walker for %s is late. You can cancel for a full refund or keep waiting", b.Code), b.ID)
 			s.notifier.Notify(ctx, b.WalkerID, "walk_late",
@@ -1149,6 +1175,7 @@ func (s *Service) CancelNoShows(ctx context.Context) (int, error) {
 		}
 		if done {
 			cancelled++
+			s.publishChange(ctx, b)
 			if b.OwnerMissingAt != nil {
 				s.notifier.Notify(ctx, b.OwnerID, "owner_no_show",
 					fmt.Sprintf("You didn't hand over the dog for %s, so it was cancelled. %s has been refunded to you",
@@ -1257,6 +1284,7 @@ func (s *Service) AutoEnd(ctx context.Context) (int, error) {
 		}
 		if done {
 			ended++
+			s.publishChange(ctx, b)
 			s.notifier.Notify(ctx, b.OwnerID, "walk_completed",
 				fmt.Sprintf("Walk %s was ended automatically: the walker didn't end it", b.Code)+lateRefundNote(b), b.ID)
 			s.notifier.Notify(ctx, b.WalkerID, "walk_completed",
@@ -1351,4 +1379,17 @@ func randomString(alphabet string, n int) (string, error) {
 	}
 
 	return string(b), nil
+}
+
+// publishChange tells both sides of b, every open tab, that it changed.
+// Call it after the change commits, and only once b is paid: the walker
+// never sees an unpaid booking. A failed push is only logged: clients catch
+// up on their next refetch.
+func (s *Service) publishChange(ctx context.Context, b Booking) {
+	data := changedEvent{BookingID: b.ID}
+	for _, userID := range []int64{b.OwnerID, b.WalkerID} {
+		if err := s.publisher.Publish(ctx, userID, eventChanged, data); err != nil {
+			log.Printf("booking: push change of booking %d to user %d failed: %v", b.ID, userID, err)
+		}
+	}
 }
