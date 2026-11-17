@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"os/signal"
+	"syscall"
 
 	"dogwalk/internal/app"
 	"dogwalk/internal/config"
@@ -39,7 +41,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if err := srv.Run(cfg.Addr()); err != nil {
+	// Stop on Ctrl-C or a deploy's SIGTERM; in-flight requests finish first.
+	// Only Run gets this ctx, so the realtime broker keeps relaying meanwhile.
+	runCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := srv.Run(runCtx, cfg.Addr()); err != nil {
 		log.Fatal(err)
 	}
 }
