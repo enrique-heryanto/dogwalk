@@ -9,10 +9,12 @@ docker compose down
 ```bash
 docker compose -p dogwalk-perf --profile seed run --rm seed \
   psql "postgres://dogwalk:dogwalk@db:5432/dogwalk?sslmode=disable" \
-  -v ON_ERROR_STOP=1 -f /seeders/seed_perf.sql
+  -v ON_ERROR_STOP=1 -v users=15000000 -v bookings=25000000 -v walkers=0.66 -v accepting=0.85 -f /seeders/seed_perf.sql
 docker compose -p dogwalk-perf down
 ```
 For a quick smoke run of the perf seed, add -v users=20000 -v bookings=200000 before -f.
+Walker density: -v walkers=0.31 (share of located users with a walker profile) and
+-v accepting=0.85 (share of those accepting bookings, the ones search scans); defaults shown.
 
 # Switching
 ## Use dev

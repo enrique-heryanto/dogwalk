@@ -20,8 +20,17 @@
 --   sweeps, review gate         their partial indexes, a handful of buffers
 --   review summaries            Index Only Scan on reviews_reviewee_idx /
 --                               dog_reviews_dog_idx, Heap Fetches near 0
---   booking.List, earnings      how long the heaviest accounts take: neither
---                               is paginated
+--   booking.ListActive          unpaginated: the live statuses come from
+--                               bookings_walker_active_idx, how long the heavy
+--                               accounts take is the question
+--   booking.ListPast, earnings  each branch walks bookings_owner_idx /
+--   ListByWalker                bookings_walker_idx / walker_earnings_walker_idx
+--                               and stops at the page (21 rows), at any depth
+--   chat.ListChats, CountUnread bookings_*_idx range scans bounded by
+--                               scheduled_at > since (not the whole history), then
+--                               one messages_booking_idx / messages_unread_idx
+--                               probe per open chat; no Seq Scan on messages
+--   chat.ListMessages           messages_booking_idx, 21 rows, at any depth
 
 \set ON_ERROR_STOP on
 \pset pager off
@@ -34,7 +43,7 @@ BEGIN;
 SELECT relname AS "table", n_live_tup AS "rows",
        pg_size_pretty(pg_total_relation_size(relid)) AS "size with indexes"
 FROM pg_stat_user_tables
-WHERE relname IN ('users', 'dogs', 'walker_profiles', 'bookings', 'payments', 'reviews', 'dog_reviews', 'walker_earnings')
+WHERE relname IN ('users', 'dogs', 'walker_profiles', 'bookings', 'payments', 'reviews', 'dog_reviews', 'walker_earnings', 'messages')
 ORDER BY n_live_tup DESC;
 
 SELECT max(id) FILTER (WHERE email = 'probe-walker@perf.test') AS probe_walker,
@@ -213,11 +222,21 @@ WHERE u.id = :probe_walker
 FOR NO KEY UPDATE;
 
 -- ---------------------------------------------------------------- booking: lists and lookups
--- listedQuery(where) wrapped around bookingColumns; List's where is
--- partyFilter(owner) OR partyFilter(walker).
+-- listedFrom(source) wrapped around bookingColumns. ListActive's where is
+-- partyFilter AND activeFilter per side, OR'd; ListPast is one branch per
+-- side, each NOT activeFilter, cut at limit + 1 = 21.
+
+-- A ListPast cursor halfway down probe-walker's past walks.
+SELECT count(*) / 2 AS past_half FROM bookings
+WHERE walker_id = :probe_walker AND paid_at IS NOT NULL
+  AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL)) \gset
+SELECT scheduled_at AS past_before_at, id AS past_before_id FROM bookings
+WHERE walker_id = :probe_walker AND paid_at IS NOT NULL
+  AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL))
+ORDER BY scheduled_at DESC, id DESC OFFSET :past_half LIMIT 1 \gset
 
 \echo
-\echo ==== booking.List (internal/booking/repository.go), probe-walker (heaviest walker, unpaginated)
+\echo ==== booking.ListActive (internal/booking/repository.go), probe-walker (heaviest walker)
 :explain
 SELECT b.*,
        o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
@@ -230,15 +249,15 @@ FROM (
            start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
            cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
     FROM bookings
-    WHERE (owner_id = :probe_walker) OR (walker_id = :probe_walker AND paid_at IS NOT NULL)
+    WHERE (owner_id = :probe_walker AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL)))
+       OR (walker_id = :probe_walker AND paid_at IS NOT NULL AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL)))
 ) AS b
 JOIN users AS o ON o.id = b.owner_id
 JOIN users AS w ON w.id = b.walker_id
-JOIN dogs AS d ON d.id = b.dog_id
-ORDER BY b.requested_at DESC, b.id DESC;
+JOIN dogs AS d ON d.id = b.dog_id;
 
 \echo
-\echo ==== booking.List (internal/booking/repository.go), probe-dual (heavy on both sides)
+\echo ==== booking.ListActive (internal/booking/repository.go), probe-dual (heavy on both sides)
 :explain
 SELECT b.*,
        o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
@@ -251,15 +270,15 @@ FROM (
            start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
            cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
     FROM bookings
-    WHERE (owner_id = :probe_dual) OR (walker_id = :probe_dual AND paid_at IS NOT NULL)
+    WHERE (owner_id = :probe_dual AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL)))
+       OR (walker_id = :probe_dual AND paid_at IS NOT NULL AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL)))
 ) AS b
 JOIN users AS o ON o.id = b.owner_id
 JOIN users AS w ON w.id = b.walker_id
-JOIN dogs AS d ON d.id = b.dog_id
-ORDER BY b.requested_at DESC, b.id DESC;
+JOIN dogs AS d ON d.id = b.dog_id;
 
 \echo
-\echo ==== booking.List (internal/booking/repository.go), typical owner
+\echo ==== booking.ListActive (internal/booking/repository.go), typical owner
 :explain
 SELECT b.*,
        o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
@@ -272,14 +291,137 @@ FROM (
            start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
            cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
     FROM bookings
-    WHERE (owner_id = :typical_owner) OR (walker_id = :typical_owner AND paid_at IS NOT NULL)
+    WHERE (owner_id = :typical_owner AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL)))
+       OR (walker_id = :typical_owner AND paid_at IS NOT NULL AND (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL)))
+) AS b
+JOIN users AS o ON o.id = b.owner_id
+JOIN users AS w ON w.id = b.walker_id
+JOIN dogs AS d ON d.id = b.dog_id;
+
+\echo
+\echo ==== booking.ListPast (internal/booking/repository.go), probe-walker, first page
+:explain
+SELECT b.*,
+       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
+       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
+FROM (
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE owner_id = :probe_walker AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+    UNION ALL
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
 ) AS b
 JOIN users AS o ON o.id = b.owner_id
 JOIN users AS w ON w.id = b.walker_id
 JOIN dogs AS d ON d.id = b.dog_id
-ORDER BY b.requested_at DESC, b.id DESC;
+ORDER BY b.scheduled_at DESC, b.id DESC LIMIT 21;
 
 \echo
+\echo ==== booking.ListPast (internal/booking/repository.go), probe-walker, page halfway down
+:explain
+SELECT b.*,
+       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
+       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
+FROM (
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE owner_id = :probe_walker AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL)) AND (scheduled_at, id) < (:'past_before_at'::timestamptz, :past_before_id)
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+    UNION ALL
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL)) AND (scheduled_at, id) < (:'past_before_at'::timestamptz, :past_before_id)
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+) AS b
+JOIN users AS o ON o.id = b.owner_id
+JOIN users AS w ON w.id = b.walker_id
+JOIN dogs AS d ON d.id = b.dog_id
+ORDER BY b.scheduled_at DESC, b.id DESC LIMIT 21;
+
+\echo
+\echo ==== booking.ListPast (internal/booking/repository.go), probe-dual, first page
+:explain
+SELECT b.*,
+       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
+       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
+FROM (
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE owner_id = :probe_dual AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+    UNION ALL
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE walker_id = :probe_dual AND paid_at IS NOT NULL AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+) AS b
+JOIN users AS o ON o.id = b.owner_id
+JOIN users AS w ON w.id = b.walker_id
+JOIN dogs AS d ON d.id = b.dog_id
+ORDER BY b.scheduled_at DESC, b.id DESC LIMIT 21;
+
+\echo
+\echo ==== booking.ListPast (internal/booking/repository.go), typical owner, first page
+:explain
+SELECT b.*,
+       o.id AS "owner.id", o.name AS "owner.name", o.avatar_path AS "owner.avatar_path",
+       w.id AS "walker.id", w.name AS "walker.name", w.avatar_path AS "walker.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.breed AS "dog.breed", d.avatar_path AS "dog.avatar_path"
+FROM (
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE owner_id = :typical_owner AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND owner_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+    UNION ALL
+    (SELECT id, code, owner_id, walker_id, dog_id, status, scheduled_at, duration_minutes,
+           address, latitude, longitude, instructions, total_price,
+           requested_at, payment_deadline_at, paid_at, acceptance_deadline_at, responded_at,
+           start_code, owner_missing_at, started_at, ended_at, ended_by, end_reminded_at, end_photo_path, early_end_reason,
+           cancelled_at, cancellation_reason, cancelled_by, refund_amount, is_late, owner_reviewed_at, walker_reviewed_at, created_at, updated_at
+     FROM bookings
+     WHERE walker_id = :typical_owner AND paid_at IS NOT NULL AND NOT (status IN ('awaiting_payment', 'pending', 'confirmed', 'in_progress') OR (status = 'completed' AND walker_reviewed_at IS NULL))
+     ORDER BY scheduled_at DESC, id DESC LIMIT 21)
+) AS b
+JOIN users AS o ON o.id = b.owner_id
+JOIN users AS w ON w.id = b.walker_id
+JOIN dogs AS d ON d.id = b.dog_id
+ORDER BY b.scheduled_at DESC, b.id DESC LIMIT 21;
+
 \echo ==== booking.Get (internal/booking/repository.go), probe-walker
 :explain
 SELECT b.*,
@@ -467,20 +609,20 @@ LIMIT 20;
 
 -- ---------------------------------------------------------------- earnings
 
-\echo
-\echo ==== earning.ListByWalker (internal/earning/repository.go), probe-walker (unpaginated)
-:explain
-SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.penalty_amount, e.amount, e.created_at,
-       b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
-FROM walker_earnings AS e
-JOIN bookings AS b ON b.id = e.booking_id
-JOIN dogs AS d ON d.id = b.dog_id
-JOIN users AS o ON o.id = b.owner_id
-WHERE e.walker_id = :probe_walker
-ORDER BY e.created_at DESC, e.id DESC;
+-- Keyset cursor halfway down probe-walker's ledger.
+SELECT count(*) / 2 AS earn_half FROM walker_earnings WHERE walker_id = :probe_walker \gset
+SELECT coalesce((SELECT id FROM walker_earnings WHERE walker_id = :probe_walker
+                 ORDER BY id DESC OFFSET :earn_half LIMIT 1), 9223372036854775807) AS earn_before \gset
 
 \echo
-\echo ==== earning.ListByWalker (internal/earning/repository.go), typical walker
+\echo ==== earning.Totals (internal/earning/repository.go), probe-walker
+:explain
+SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+FROM walker_earnings
+WHERE walker_id = :probe_walker;
+
+\echo
+\echo ==== earning.ListByWalker (internal/earning/repository.go), probe-walker, first page
 :explain
 SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.penalty_amount, e.amount, e.created_at,
        b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
@@ -488,8 +630,309 @@ FROM walker_earnings AS e
 JOIN bookings AS b ON b.id = e.booking_id
 JOIN dogs AS d ON d.id = b.dog_id
 JOIN users AS o ON o.id = b.owner_id
-WHERE e.walker_id = :typical_walker
-ORDER BY e.created_at DESC, e.id DESC;
+WHERE e.walker_id = :probe_walker AND e.id < 9223372036854775807
+ORDER BY e.id DESC
+LIMIT 21;
+
+\echo
+\echo ==== earning.ListByWalker (internal/earning/repository.go), probe-walker, page halfway down
+:explain
+SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.penalty_amount, e.amount, e.created_at,
+       b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
+FROM walker_earnings AS e
+JOIN bookings AS b ON b.id = e.booking_id
+JOIN dogs AS d ON d.id = b.dog_id
+JOIN users AS o ON o.id = b.owner_id
+WHERE e.walker_id = :probe_walker AND e.id < :earn_before
+ORDER BY e.id DESC
+LIMIT 21;
+
+\echo
+\echo ==== earning.ListByWalker (internal/earning/repository.go), typical walker, first page
+:explain
+SELECT e.id, e.booking_id, e.kind, e.gross_amount, e.fee_amount, e.penalty_amount, e.amount, e.created_at,
+       b.code AS booking_code, b.scheduled_at, d.name AS dog_name, o.name AS owner_name
+FROM walker_earnings AS e
+JOIN bookings AS b ON b.id = e.booking_id
+JOIN dogs AS d ON d.id = b.dog_id
+JOIN users AS o ON o.id = b.owner_id
+WHERE e.walker_id = :typical_walker AND e.id < 9223372036854775807
+ORDER BY e.id DESC
+LIMIT 21;
+
+-- ---------------------------------------------------------------- chat
+-- Cutoffs as internal/chat's service passes them: cutoff = now -
+-- chatOpenAfter (1 h), since = now - listWindow (3 * 3 h + 1 h + 5 min).
+
+SELECT now() - interval '1 hour' AS chat_cutoff,
+       now() - interval '10 hours 5 minutes' AS chat_since \gset
+
+-- The longest thread on probe-walker's bookings, its last id, and a keyset
+-- id halfway down it.
+SELECT m.booking_id AS chat_booking, max(m.id) AS chat_last_id, count(*) / 2 AS chat_half
+FROM messages AS m
+JOIN bookings AS b ON b.id = m.booking_id
+WHERE b.walker_id = :probe_walker
+GROUP BY m.booking_id
+ORDER BY count(*) DESC, m.booking_id
+LIMIT 1 \gset
+SELECT id AS chat_before FROM messages WHERE booking_id = :chat_booking
+ORDER BY id DESC OFFSET :chat_half LIMIT 1 \gset
+
+-- ListChats' page-2 cursor for probe-walker: its 20th chat.
+SELECT activity_at AS chats_before_at, booking_id AS chats_before_id
+FROM (
+	SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+	       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+	       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+	       COALESCE(m.sent_at, b.paid_at) AS activity_at
+	FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_walker AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+	LEFT JOIN LATERAL (
+		SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+		WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+	) AS m ON true
+	
+	ORDER BY activity_at DESC, b.id DESC
+	OFFSET 19 LIMIT 1
+) AS p \gset
+
+\echo
+\echo chat_booking=:chat_booking chat_last_id=:chat_last_id chats_before=:chats_before_at,:chats_before_id
+
+SELECT count(*) AS probe_walker_open_chats
+FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_walker AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b;
+
+\echo
+\echo ==== chat.GetBooking (internal/chat/repository.go), longest probe-walker thread
+:explain
+SELECT id, owner_id, walker_id, status, paid_at, ended_at, cancelled_at
+FROM bookings
+WHERE id = :chat_booking AND :probe_walker IN (owner_id, walker_id);
+
+\echo
+\echo ==== chat.ListMessages (internal/chat/repository.go), longest probe-walker thread, first page
+:explain
+SELECT id, booking_id, sender_id, body, image_url, sent_at, read_at
+FROM messages
+WHERE booking_id = :chat_booking AND id < 9223372036854775807
+ORDER BY id DESC
+LIMIT 21;
+
+\echo
+\echo ==== chat.ListMessages (internal/chat/repository.go), longest probe-walker thread, page halfway down
+:explain
+SELECT id, booking_id, sender_id, body, image_url, sent_at, read_at
+FROM messages
+WHERE booking_id = :chat_booking AND id < :chat_before
+ORDER BY id DESC
+LIMIT 21;
+
+\echo
+\echo ==== chat.MarkRead (internal/chat/repository.go), probe-walker reads the whole thread
+:explain
+UPDATE messages SET read_at = now()
+WHERE booking_id = :chat_booking AND sender_id <> :probe_walker AND read_at IS NULL AND id <= :chat_last_id;
+
+\echo
+\echo ==== chat.ListChats (internal/chat/repository.go), probe-walker, first page
+:explain
+SELECT p.booking_id, p.code, p.status, p.scheduled_at,
+       u.id AS "counterpart.id", u.name AS "counterpart.name", u.avatar_path AS "counterpart.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.avatar_path AS "dog.avatar_path",
+       p.last_id, p.last_sender_id, p.last_body, p.last_image_url, p.last_sent_at, p.last_read_at,
+       unread.n AS unread_count, p.activity_at
+FROM (
+	SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+	       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+	       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+	       COALESCE(m.sent_at, b.paid_at) AS activity_at
+	FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_walker AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+	LEFT JOIN LATERAL (
+		SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+		WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+	) AS m ON true
+	
+	ORDER BY activity_at DESC, b.id DESC
+	LIMIT 21
+) AS p
+JOIN users AS u ON u.id = CASE WHEN p.owner_id = :probe_walker THEN p.walker_id ELSE p.owner_id END
+JOIN dogs AS d ON d.id = p.dog_id
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = p.booking_id AND read_at IS NULL AND sender_id <> :probe_walker
+) AS unread
+ORDER BY p.activity_at DESC, p.booking_id DESC;
+
+\echo
+\echo ==== chat.ListChats (internal/chat/repository.go), probe-walker, second page
+:explain
+SELECT p.booking_id, p.code, p.status, p.scheduled_at,
+       u.id AS "counterpart.id", u.name AS "counterpart.name", u.avatar_path AS "counterpart.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.avatar_path AS "dog.avatar_path",
+       p.last_id, p.last_sender_id, p.last_body, p.last_image_url, p.last_sent_at, p.last_read_at,
+       unread.n AS unread_count, p.activity_at
+FROM (
+	SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+	       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+	       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+	       COALESCE(m.sent_at, b.paid_at) AS activity_at
+	FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_walker AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+	LEFT JOIN LATERAL (
+		SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+		WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+	) AS m ON true
+	WHERE (COALESCE(m.sent_at, b.paid_at), b.id) < (:'chats_before_at'::timestamptz, :chats_before_id)
+	ORDER BY activity_at DESC, b.id DESC
+	LIMIT 21
+) AS p
+JOIN users AS u ON u.id = CASE WHEN p.owner_id = :probe_walker THEN p.walker_id ELSE p.owner_id END
+JOIN dogs AS d ON d.id = p.dog_id
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = p.booking_id AND read_at IS NULL AND sender_id <> :probe_walker
+) AS unread
+ORDER BY p.activity_at DESC, p.booking_id DESC;
+
+\echo
+\echo ==== chat.ListChats (internal/chat/repository.go), probe-dual, first page
+:explain
+SELECT p.booking_id, p.code, p.status, p.scheduled_at,
+       u.id AS "counterpart.id", u.name AS "counterpart.name", u.avatar_path AS "counterpart.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.avatar_path AS "dog.avatar_path",
+       p.last_id, p.last_sender_id, p.last_body, p.last_image_url, p.last_sent_at, p.last_read_at,
+       unread.n AS unread_count, p.activity_at
+FROM (
+	SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+	       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+	       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+	       COALESCE(m.sent_at, b.paid_at) AS activity_at
+	FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_dual AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_dual AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+	LEFT JOIN LATERAL (
+		SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+		WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+	) AS m ON true
+	
+	ORDER BY activity_at DESC, b.id DESC
+	LIMIT 21
+) AS p
+JOIN users AS u ON u.id = CASE WHEN p.owner_id = :probe_dual THEN p.walker_id ELSE p.owner_id END
+JOIN dogs AS d ON d.id = p.dog_id
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = p.booking_id AND read_at IS NULL AND sender_id <> :probe_dual
+) AS unread
+ORDER BY p.activity_at DESC, p.booking_id DESC;
+
+\echo
+\echo ==== chat.ListChats (internal/chat/repository.go), typical owner, first page
+:explain
+SELECT p.booking_id, p.code, p.status, p.scheduled_at,
+       u.id AS "counterpart.id", u.name AS "counterpart.name", u.avatar_path AS "counterpart.avatar_path",
+       d.id AS "dog.id", d.name AS "dog.name", d.avatar_path AS "dog.avatar_path",
+       p.last_id, p.last_sender_id, p.last_body, p.last_image_url, p.last_sent_at, p.last_read_at,
+       unread.n AS unread_count, p.activity_at
+FROM (
+	SELECT b.id AS booking_id, b.code, b.status, b.scheduled_at, b.owner_id, b.walker_id, b.dog_id,
+	       m.id AS last_id, m.sender_id AS last_sender_id, m.body AS last_body,
+	       m.image_url AS last_image_url, m.sent_at AS last_sent_at, m.read_at AS last_read_at,
+	       COALESCE(m.sent_at, b.paid_at) AS activity_at
+	FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :typical_owner AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :typical_owner AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+	LEFT JOIN LATERAL (
+		SELECT id, sender_id, body, image_url, sent_at, read_at FROM messages
+		WHERE booking_id = b.id ORDER BY id DESC LIMIT 1
+	) AS m ON true
+	
+	ORDER BY activity_at DESC, b.id DESC
+	LIMIT 21
+) AS p
+JOIN users AS u ON u.id = CASE WHEN p.owner_id = :typical_owner THEN p.walker_id ELSE p.owner_id END
+JOIN dogs AS d ON d.id = p.dog_id
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = p.booking_id AND read_at IS NULL AND sender_id <> :typical_owner
+) AS unread
+ORDER BY p.activity_at DESC, p.booking_id DESC;
+
+\echo
+\echo ==== chat.CountUnread (internal/chat/repository.go), probe-walker
+:explain
+SELECT COALESCE(sum(unread.n), 0)::bigint FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_walker AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_walker AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = b.id AND read_at IS NULL AND sender_id <> :probe_walker
+) AS unread;
+
+\echo
+\echo ==== chat.CountUnread (internal/chat/repository.go), probe-dual
+:explain
+SELECT COALESCE(sum(unread.n), 0)::bigint FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :probe_dual AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :probe_dual AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = b.id AND read_at IS NULL AND sender_id <> :probe_dual
+) AS unread;
+
+\echo
+\echo ==== chat.CountUnread (internal/chat/repository.go), typical owner
+:explain
+SELECT COALESCE(sum(unread.n), 0)::bigint FROM ((SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE owner_id = :typical_owner AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz))) UNION ALL (SELECT id, code, status, scheduled_at, paid_at, owner_id, walker_id, dog_id FROM bookings
+		WHERE walker_id = :typical_owner AND paid_at IS NOT NULL AND scheduled_at > :'chat_since'::timestamptz AND (status IN ('pending', 'confirmed', 'in_progress')
+	OR (status = 'completed' AND ended_at > :'chat_cutoff'::timestamptz)
+	OR (status = 'cancelled' AND paid_at IS NOT NULL AND cancelled_at > :'chat_cutoff'::timestamptz)))) AS b
+CROSS JOIN LATERAL (
+	SELECT count(*) AS n FROM messages
+	WHERE booking_id = b.id AND read_at IS NULL AND sender_id <> :typical_owner
+) AS unread;
 
 -- ---------------------------------------------------------------- dogs, payments, users
 

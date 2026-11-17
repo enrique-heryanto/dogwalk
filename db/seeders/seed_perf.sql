@@ -3,6 +3,7 @@
 --
 --   psql "$PERF_DATABASE_URL" -f dogwalk/seed_perf.sql
 --   psql "$PERF_DATABASE_URL" -v users=20000 -v bookings=200000 -f dogwalk/seed_perf.sql   # smoke run
+--   psql "$PERF_DATABASE_URL" -v walkers=0.6 -v accepting=1 -f dogwalk/seed_perf.sql       # denser search
 --
 -- !! DESTRUCTIVE: it TRUNCATEs every table first (and resets ids). Point it at
 -- a scratch database with all migrations applied (e.g. dogwalk_perf), never
@@ -10,7 +11,8 @@
 --
 -- Size: `users` (default 1,000,000) and `bookings` (default 10,000,000); the
 -- rest follows from them. At the defaults that's ~300k walker profiles,
--- ~1.4M dogs, ~10M payments, ~16M reviews, ~8M dog reviews and ~8M earnings.
+-- ~1.4M dogs, ~10M payments, ~16M reviews, ~8M dog reviews, ~8M earnings and
+-- ~13M chat messages.
 -- Expect tens of minutes and roughly 10-15 GB of disk, plus as much WAL while
 -- it runs (estimates, not measured). bookings must stay under ~60M: the
 -- booking-code math is bigint.
@@ -36,7 +38,9 @@
 -- Shape of the bulk data:
 --   users     clustered on 8 Indonesian cities (Jakarta ~50%); ~3% have no
 --             location (no dogs or walker profile, like a brand-new account)
---   walkers   ~31% of located users; radius mostly 3-10 km; ~85% accepting
+--   walkers   `walkers` (default 0.31) of located users; radius mostly 3-10 km;
+--             `accepting` (default 0.85) of them accepting bookings, i.e. in
+--             the partial index matchmaking searches. walkers must be > 0
 --   dogs      ~60% of located users own 1-4; ~5% soft-deleted
 --   bookings  spread over the past 2 years to 14 days ahead, ids roughly in
 --             time order. Walkers are picked skewed: the busiest bulk walker has
@@ -50,6 +54,11 @@
 --   reviews   one per review flag set on a completed booking (~1% still owed)
 --   earnings  per completed walk, late cancellation and owner no-show, at
 --             internal/earning's 10% fee and 20% late penalty
+--   messages  on the bookings internal/chat opens a chat for (paid, and not
+--             rejected/expired): 70% of open chats and 25% of closed ones have
+--             a thread, mostly 1-12 messages, 1% 50-200. Open chats leave the
+--             last 0-3 unread, 10% of closed ones the last 1. probe-walker's
+--             future confirmed bookings (~700 open chats) are ListChats' worst case
 
 \set ON_ERROR_STOP on
 \if :{?users}
@@ -59,6 +68,14 @@
 \if :{?bookings}
 \else
     \set bookings 10000000
+\endif
+\if :{?walkers}
+\else
+    \set walkers 0.31
+\endif
+\if :{?accepting}
+\else
+    \set accepting 0.85
 \endif
 \timing on
 \pset pager off
@@ -73,7 +90,7 @@ SET client_min_messages = warning;
 
 BEGIN;
 
-TRUNCATE users, dogs, walker_profiles, bookings, payments, reviews, dog_reviews, walker_earnings
+TRUNCATE users, dogs, walker_profiles, bookings, payments, reviews, dog_reviews, walker_earnings, messages
     RESTART IDENTITY CASCADE;
 
 -- ---------------------------------------------------------------- helpers
@@ -153,13 +170,13 @@ SELECT CASE c.contype WHEN 'f' THEN 1 ELSE 2 END,
        format('ALTER TABLE %s DROP CONSTRAINT %I', c.conrelid::regclass, c.conname),
        format('ALTER TABLE %s ADD CONSTRAINT %I %s', c.conrelid::regclass, c.conname, pg_get_constraintdef(c.oid))
 FROM pg_constraint AS c
-WHERE c.conrelid = ANY ('{users,dogs,walker_profiles,bookings,payments,reviews,dog_reviews,walker_earnings}'::regclass[])
+WHERE c.conrelid = ANY ('{users,dogs,walker_profiles,bookings,payments,reviews,dog_reviews,walker_earnings,messages}'::regclass[])
   AND c.contype IN ('f', 'u');
 
 INSERT INTO perf_ddl
 SELECT 3, format('DROP INDEX %s', i.indexrelid::regclass), pg_get_indexdef(i.indexrelid)
 FROM pg_index AS i
-WHERE i.indrelid = ANY ('{users,dogs,walker_profiles,bookings,payments,reviews,dog_reviews,walker_earnings}'::regclass[])
+WHERE i.indrelid = ANY ('{users,dogs,walker_profiles,bookings,payments,reviews,dog_reviews,walker_earnings,messages}'::regclass[])
   AND NOT EXISTS (
       SELECT 1 FROM pg_constraint AS c
       WHERE c.conindid = i.indexrelid AND c.contype IN ('p', 'u', 'x')
@@ -287,7 +304,7 @@ SELECT u.id,
        pg_temp.subset1('{young,adult,senior}', 0.7, u.id, 214),
        pg_temp.rnd(u.id, 204) < 0.30,
        pg_temp.rnd(u.id, 205) < 0.40,
-       pg_temp.rnd(u.id, 206) < 0.85,
+       pg_temp.rnd(u.id, 206) < :accepting,
        -- Built the way internal/user's usersPoint builds it: longitude first.
        ST_SetSRID(ST_MakePoint(u.longitude::float8, u.latitude::float8), 4326)::geography,
        u.created_at + interval '30 days' * pg_temp.rnd(u.id, 207),
@@ -295,7 +312,7 @@ SELECT u.id,
 FROM users AS u
 WHERE u.id > :probe_last_user
   AND u.latitude IS NOT NULL
-  AND pg_temp.rnd(u.id, 201) < 0.31;
+  AND pg_temp.rnd(u.id, 201) < :walkers;
 
 -- ---------------------------------------------------------------- dogs
 -- Breed and size share an index into their arrays, so they go together.
@@ -706,6 +723,55 @@ FROM (
        OR (status = 'cancelled' AND refund_amount < total_price)
 ) AS e;
 
+-- ---------------------------------------------------------------- messages
+-- internal/chat: a chat exists on paid bookings that weren't rejected or
+-- expired, and stays open while live and for 1 h after it ends or is
+-- cancelled. A thread's messages are spread in order between payment and
+-- the chat closing (or now), so per-booking id order is send order. Each
+-- message's sender is a coin flip: the queries never look at turn-taking.
+
+INSERT INTO messages (booking_id, sender_id, body, image_url, sent_at, read_at)
+SELECT id,
+       CASE WHEN pg_temp.rnd(k, 603) < 0.5 THEN owner_id ELSE walker_id END,
+       CASE WHEN photo AND pg_temp.rnd(k, 605) < 0.5 THEN NULL ELSE
+           pg_temp.pick('{"On my way!","Arrived, waiting at the gate.","Walk started.","Halfway done, all good.","She loves the park.","Back home now.","Thanks so much!","Leash is on the hook.","Running 5 minutes late, sorry.","Can we start 10 minutes later?","Sure, no problem.","Is it okay to give a treat?"}'::text[], k, 604)
+       END,
+       CASE WHEN photo THEN 'chat-photos/perf-' || k || '.jpg' END,
+       sent,
+       CASE WHEN i <= n - unread THEN least(sent + interval '30 minutes' * pg_temp.rnd(k, 607) ^ 2, now()) END
+FROM (
+    SELECT c.id, c.owner_id, c.walker_id, c.n, c.unread, i, c.id * 256 + i AS k,
+           c.opened + (c.closes - c.opened) * ((i - 1 + pg_temp.rnd(c.id * 256 + i, 606)) / c.n) AS sent,
+           pg_temp.rnd(c.id * 256 + i, 608) < 0.05 AS photo
+    FROM (
+        SELECT b.id, b.owner_id, b.walker_id, b.paid_at AS opened,
+               CASE WHEN o.open THEN now()
+                    ELSE least(now(), coalesce(b.ended_at, b.cancelled_at) + interval '1 hour')
+               END AS closes,
+               t.n,
+               least(t.n, CASE WHEN o.open THEN floor(pg_temp.rnd(b.id, 609) * 4)::int
+                               WHEN pg_temp.rnd(b.id, 609) < 0.1 THEN 1
+                               ELSE 0
+                          END) AS unread
+        FROM bookings AS b
+        CROSS JOIN LATERAL (
+            SELECT b.status IN ('pending', 'confirmed', 'in_progress')
+                   OR coalesce(b.ended_at, b.cancelled_at) > now() - interval '1 hour' AS open
+        ) AS o
+        CROSS JOIN LATERAL (
+            -- < 256, so k = id * 256 + i stays unique.
+            SELECT CASE WHEN pg_temp.rnd(b.id, 602) < 0.01 THEN 50 + floor(pg_temp.rnd(b.id, 610) * 151)::int
+                        ELSE 1 + floor(pg_temp.rnd(b.id, 610) ^ 2 * 12)::int
+                   END AS n
+        ) AS t
+        WHERE b.paid_at IS NOT NULL
+          AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed', 'cancelled')
+          AND pg_temp.rnd(b.id, 601) < CASE WHEN o.open THEN 0.70 ELSE 0.25 END
+    ) AS c
+    CROSS JOIN LATERAL generate_series(1, c.n) AS i
+    ORDER BY c.id, i
+) AS m;
+
 -- ---------------------------------------------------------------- restore constraints and indexes
 -- Indexes, then UNIQUEs, then FKs (re-validating every row).
 
@@ -722,7 +788,7 @@ COMMIT;
 -- Outside the transaction: statistics for the planner, and the visibility
 -- map, without which index-only scans (reviews_reviewee_idx ... INCLUDE
 -- (rating)) still visit the heap.
-VACUUM (ANALYZE) users, dogs, walker_profiles, bookings, payments, reviews, dog_reviews, walker_earnings;
+VACUUM (ANALYZE) users, dogs, walker_profiles, bookings, payments, reviews, dog_reviews, walker_earnings, messages;
 
 -- ---------------------------------------------------------------- summary
 
@@ -733,7 +799,8 @@ UNION ALL SELECT 'bookings', count(*) FROM bookings
 UNION ALL SELECT 'payments', count(*) FROM payments
 UNION ALL SELECT 'reviews', count(*) FROM reviews
 UNION ALL SELECT 'dog_reviews', count(*) FROM dog_reviews
-UNION ALL SELECT 'walker_earnings', count(*) FROM walker_earnings;
+UNION ALL SELECT 'walker_earnings', count(*) FROM walker_earnings
+UNION ALL SELECT 'messages', count(*) FROM messages;
 
 SELECT status, count(*) AS bookings FROM bookings GROUP BY status ORDER BY count(*) DESC;
 
