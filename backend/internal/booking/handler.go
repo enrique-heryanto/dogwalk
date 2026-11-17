@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -19,6 +20,10 @@ import (
 // plus reason), applied by middleware.MaxBodySize before anything parses it.
 // The app shrinks photos to a few hundred KB before sending them.
 const maxPhotoBytes = 5 << 20
+
+// refundDeadline bounds the routes that can refund. They outlive the client
+// so a disconnect can't roll back a refund Stripe already sent.
+const refundDeadline = 30 * time.Second
 
 type BookingService interface {
 	Create(ctx context.Context, params CreateParams) (Booking, string, error)
@@ -53,12 +58,12 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/bookings/past", h.ListPast)
 	rg.GET("/bookings/:id", h.Get)
 	rg.POST("/bookings/:id/pay", h.Pay)
-	rg.POST("/bookings/:id/cancel", h.Cancel)
+	rg.POST("/bookings/:id/cancel", middleware.DetachedDeadline(refundDeadline), h.Cancel)
 	rg.POST("/bookings/:id/accept", h.Accept)
-	rg.POST("/bookings/:id/reject", h.Reject)
+	rg.POST("/bookings/:id/reject", middleware.DetachedDeadline(refundDeadline), h.Reject)
 	rg.POST("/bookings/:id/start", h.Start)
 	rg.POST("/bookings/:id/owner-missing", h.ReportOwnerMissing)
-	rg.POST("/bookings/:id/end", middleware.MaxBodySize(maxPhotoBytes), h.End)
+	rg.POST("/bookings/:id/end", middleware.MaxBodySize(maxPhotoBytes), middleware.DetachedDeadline(refundDeadline), h.End)
 }
 
 func (h *Handler) Create(c *gin.Context) {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,11 @@ import (
 
 // maxWebhookBytes caps a webhook body. Provider events are a few KiB.
 const maxWebhookBytes = 64 << 10
+
+// webhookDeadline bounds a webhook, which can refund (a payment that lands
+// after its booking was cancelled). It outlives the provider's connection so a
+// dropped one can't roll back a refund Stripe already sent.
+const webhookDeadline = 30 * time.Second
 
 type WebhookService interface {
 	HandleWebhook(ctx context.Context, provider string, header http.Header, body []byte) (WebhookResult, error)
@@ -39,7 +45,7 @@ func NewHandler(service WebhookService, confirmer PaymentConfirmer) *Handler {
 // RegisterRoutes expects an unauthenticated group: the provider calls this,
 // not a user, and proves who it is with the webhook signature instead.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.POST("/webhooks/payments/:provider", middleware.MaxBodySize(maxWebhookBytes), h.Webhook)
+	rg.POST("/webhooks/payments/:provider", middleware.MaxBodySize(maxWebhookBytes), middleware.DetachedDeadline(webhookDeadline), h.Webhook)
 }
 
 // Webhook acknowledges with 200 once the event is handled (or deliberately
