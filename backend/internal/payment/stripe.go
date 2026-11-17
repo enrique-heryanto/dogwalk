@@ -24,6 +24,10 @@ const (
 	// stripeMinorUnits converts whole rupiah to the amount Stripe expects.
 	// Stripe treats IDR as a two-decimal currency, so Rp 50.000 is 5000000.
 	stripeMinorUnits = 100
+
+	// stripeRequestTimeout bounds one HTTP attempt; with 1 retry a call can
+	// take up to twice this.
+	stripeRequestTimeout = 5 * time.Second
 )
 
 type StripeOptions struct {
@@ -46,15 +50,18 @@ type StripeProvider struct {
 }
 
 func NewStripeProvider(opts StripeOptions) *StripeProvider {
-	var clientOpts []stripe.ClientOption
+	// Callers hold a booking row lock and a DB connection during these calls,
+	// so the SDK defaults (80s timeout, 2 retries) could hold both for minutes.
+	cfg := &stripe.BackendConfig{
+		HTTPClient:        &http.Client{Timeout: stripeRequestTimeout},
+		MaxNetworkRetries: stripe.Int64(1),
+	}
 	if opts.APIBase != "" {
-		clientOpts = append(clientOpts, stripe.WithBackends(stripe.NewBackendsWithConfig(&stripe.BackendConfig{
-			URL: stripe.String(opts.APIBase),
-		})))
+		cfg.URL = stripe.String(opts.APIBase)
 	}
 
 	return &StripeProvider{
-		client: stripe.NewClient(opts.SecretKey, clientOpts...),
+		client: stripe.NewClient(opts.SecretKey, stripe.WithBackends(stripe.NewBackendsWithConfig(cfg))),
 		opts:   opts,
 	}
 }
