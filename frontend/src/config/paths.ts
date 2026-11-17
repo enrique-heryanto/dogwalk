@@ -25,6 +25,22 @@ export const paths = {
   // Booking summary, instructions and Pay: the wizard's last step, with the
   // picked walker added to its params.
   bookCheckout: (search: Record<string, string>) => `/book/checkout?${new URLSearchParams(search)}`,
+  // Book again from a past walk: the schedule step with its dog, pickup and
+  // walker filled in; with ?walker= it goes straight on to checkout.
+  bookAgain: (b: {
+    dog_id: number
+    walker_id: number
+    address: string
+    latitude: number
+    longitude: number
+  }) =>
+    `/book/schedule?${new URLSearchParams({
+      dog: String(b.dog_id),
+      address: b.address,
+      lat: String(b.latitude),
+      lng: String(b.longitude),
+      walker: String(b.walker_id),
+    })}`,
   booking: (id: number) => `/bookings/${id}`,
   // The backend redirects here after Stripe checkout
   // (<FRONTEND_URL>/bookings/:id/payment?result=success|cancel) — keep in sync.

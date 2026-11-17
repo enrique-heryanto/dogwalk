@@ -9,6 +9,7 @@ import { FormSection } from '@/components/ui/form-section'
 import { Highlight } from '@/components/ui/highlight'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TextField } from '@/components/ui/text-field'
+import { UserAvatar } from '@/components/user-avatar'
 import { paths } from '@/config/paths'
 import { SlotPicker } from '@/features/bookings/components/slot-picker'
 import {
@@ -20,6 +21,7 @@ import {
 } from '@/features/bookings/schedule'
 import { useDogs } from '@/features/dogs/api'
 import { DogPicker } from '@/features/dogs/components/dog-picker'
+import { isUserNotFound, useWalker } from '@/features/matchmaking/api'
 import { NoDogsCard } from '@/features/dogs/components/no-dogs-card'
 import { useMe } from '@/features/profile/api'
 import { useNow } from '@/hooks/use-now'
@@ -27,6 +29,7 @@ import { isUnauthenticated } from '@/lib/api-client'
 import { useFieldErrors } from '@/lib/form-errors'
 import { toCoordinateString, toPoint } from '@/lib/location'
 import type { Dog, Profile } from '@/types/api'
+import { parseId } from '@/utils/route-params'
 
 const formPlaceholder = <Skeleton className="h-[40rem]" />
 
@@ -108,12 +111,22 @@ function ScheduleForm({ dogs, profile }: { dogs: Dog[]; profile: Profile }) {
   const [latitude, longitude] = useWatch({ control, name: ['latitude', 'longitude'] })
   const dog = dogs.find((d) => d.id === dogId)
 
+  // Booking again (paths.bookAgain) already has its walker: skip the results.
+  // Checked up front, so one who's gone or stopped taking bookings falls back
+  // to the results instead of failing at Pay. Busy/out of range still only
+  // shows at checkout.
+  const walkerId = parseId(search.get('walker') ?? undefined)
+  const walker = useWalker(walkerId)
+  const walkerGone = isUserNotFound(walker.error) || walker.data?.walker === null
+  const rebookWith = walkerId !== null && !walkerGone ? String(walkerId) : null
+
   const onSubmit = handleSubmit(async (values) => {
     const wizard = toWizardSearch(values)
+    const own = rebookWith ? { ...wizard, walker: rebookWith } : wizard
     // Record the choices on this page's own history entry first, so the
-    // browser's Back from the walkers step comes back to them.
-    await navigate({ search: `?${new URLSearchParams(wizard)}` }, { replace: true })
-    await navigate(paths.bookWalkers(wizard))
+    // browser's Back from the next step comes back to them.
+    await navigate({ search: `?${new URLSearchParams(own)}` }, { replace: true })
+    await navigate(rebookWith ? paths.bookCheckout(own) : paths.bookWalkers(wizard))
   })
 
   return (
@@ -122,6 +135,20 @@ function ScheduleForm({ dogs, profile }: { dogs: Dog[]; profile: Profile }) {
       onSubmit={onSubmit}
       className="flex flex-col gap-8 rounded-3xl bg-surface p-5 shadow-card"
     >
+      {walkerGone && (
+        <p className="rounded-2xl bg-surface-muted px-3 py-2.5 text-helper text-text-muted">
+          {walker.data?.name ?? 'That walker'} isn't taking bookings right now. Pick a time and
+          we'll find you another walker.
+        </p>
+      )}
+      {walker.data?.walker && (
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-muted p-3">
+          <UserAvatar name={walker.data.name} avatarUrl={walker.data.avatar_url} size="sm" />
+          <p className="text-helper">
+            Booking again with <span className="font-bold">{walker.data.name}</span>
+          </p>
+        </div>
+      )}
       <FormSection title="Who's walking?">
         <Controller
           control={control}
@@ -189,7 +216,7 @@ function ScheduleForm({ dogs, profile }: { dogs: Dog[]; profile: Profile }) {
       </FormSection>
 
       <Button type="submit" loading={formState.isSubmitting}>
-        Find walkers
+        {rebookWith ? 'Continue to checkout' : 'Find walkers'}
       </Button>
     </form>
   )

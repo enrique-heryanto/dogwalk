@@ -20,6 +20,8 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
   const live = booking.status === 'in_progress'
   const unpaid = booking.side === 'pet-owner' && booking.status === 'awaiting_payment'
   const unreviewed = needsReview(booking)
+  // Not while unreviewed: the backend won't take a new booking until then.
+  const rebookable = booking.side === 'pet-owner' && booking.status === 'completed' && !unreviewed
 
   const title =
     booking.side === 'pet-owner'
@@ -52,6 +54,16 @@ export function BookingCard({ booking }: { booking: SidedBooking }) {
 
       {unpaid && <PayStrip bookingId={booking.id} deadline={booking.payment_deadline_at} />}
       {unreviewed && <ReviewStrip booking={booking} />}
+      {rebookable && (
+        <div className="mx-4 mb-4 flex items-center justify-between gap-2 rounded-2xl bg-surface-muted p-2 pl-3">
+          <p className="min-w-0 text-helper font-bold text-text-muted">
+            Walk {dog.name} with {walker.name} again?
+          </p>
+          <ButtonLink to={paths.bookAgain(booking)} size="sm" variant="secondary" className="shrink-0">
+            Book again
+          </ButtonLink>
+        </div>
+      )}
     </div>
   )
 }
