@@ -452,7 +452,7 @@ changes it.
 | `service_radius_km` | integer | required, 1 … 50 |
 | `accepted_sizes` | string[] | required, ≥ 1 item, no duplicates, each one of `toy`, `small`, `medium`, `large`, `giant` |
 | `accepted_energy_levels` | string[] | required, ≥ 1 item, no duplicates, each one of `low`, `moderate`, `high`, `very_high` |
-| `handled_leash_behaviors` | string[] | required, ≥ 1 item, no duplicates, each one of `calm`, `pulls`, `lunges`, `reactive` |
+| `handled_leash_behaviors` | string[] | required, ≥ 1 item, no duplicates, each one of `calm`, `pulls`, `lunges` |
 | `handled_temperaments` | string[] | required (present, not `null`), `[]` allowed, no duplicates, each one of `independent`, `stubborn`, `aloof` |
 | `accepted_age_groups` | string[] | required, ≥ 1 item, no duplicates, each one of `young`, `adult`, `senior` |
 | `handles_reactive_dogs` | boolean | required (present, not `null`); `false` is valid |
@@ -641,7 +641,7 @@ Update is a **full replace** — send every field both times.
 | `birth_date` | string | required, `YYYY-MM-DD`; not in the future (→ 422 `invalid_birth_date`) |
 | `size` | string | required, one of `toy` (< 5 kg), `small` (5–10 kg), `medium` (10–25 kg), `large` (25–45 kg), `giant` (> 45 kg) |
 | `energy_level` | string | required, one of `low`, `moderate`, `high`, `very_high` |
-| `leash_behavior` | string | required, one of `calm`, `pulls`, `lunges`, `reactive` |
+| `leash_behavior` | string | required, one of `calm`, `pulls`, `lunges` |
 | `temperament` | string | required, one of `independent`, `stubborn`, `aloof` |
 | `is_reactive` | boolean | required (present, not `null`) — `false` is valid |
 | `is_escape_artist` | boolean | required (present, not `null`) — `false` is valid |
