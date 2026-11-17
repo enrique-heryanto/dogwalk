@@ -48,6 +48,38 @@ func (r *sqlxRepository) ext(ctx context.Context) sqlx.ExtContext {
 	return postgres.Ext(ctx, r.db)
 }
 
+// LockOwner serializes one owner's booking creations until the transaction
+// ends, so their WaitingCount checks run one at a time. It's an advisory lock,
+// not a lock on the owner's users row: LockWalker row-locks users too, and
+// two accounts booking each other at once would take those rows in opposite
+// orders and deadlock. The key is the bare owner id; it's the only advisory
+// lock in the app, so a future one needs the two-key form to avoid colliding.
+func (r *sqlxRepository) LockOwner(ctx context.Context, ownerID int64) error {
+	_, err := r.ext(ctx).ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, ownerID)
+	return err
+}
+
+// WaitingCount counts the owner's bookings awaiting payment or awaiting the
+// walker whose window hasn't lapsed (those two halves of liveOverlap). A
+// separate statement after LockOwner, for the same snapshot reason as
+// LockDog's busy check.
+func (r *sqlxRepository) WaitingCount(ctx context.Context, ownerID int64, cutoffs HoldCutoffs) (int, error) {
+	const query = `
+		SELECT count(*) FROM bookings
+		WHERE owner_id = $1 AND status IN ('awaiting_payment', 'pending') AND (
+		      (status = 'awaiting_payment' AND payment_deadline_at > $3)
+		   OR (status = 'pending' AND acceptance_deadline_at > $2)
+		)
+	`
+
+	var n int
+	if err := sqlx.GetContext(ctx, r.ext(ctx), &n, query, ownerID, cutoffs.Pending, cutoffs.Unpaid); err != nil {
+		return 0, err
+	}
+
+	return n, nil
+}
+
 // LockWalker finds the walker being booked: any user with a walker profile
 // (there are no roles), so without one it's ErrWalkerNotFound. Whether the
 // profile is accepting bookings is returned for the caller to check.

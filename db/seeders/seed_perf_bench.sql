@@ -17,7 +17,9 @@
 --   matchmaking.NearbyWalkers   an Index Scan on walker_profiles_location_idx
 --                               ordered by <->, stopping at the LIMIT, not a
 --                               sort of every walker in range
---   sweeps, review gate         their partial indexes, a handful of buffers
+--   sweeps, review gate,        their partial indexes, a handful of buffers
+--   booking.WaitingCount        (WaitingCount: bookings_owner_waiting_idx, or
+--                               the two deadline indexes while few are live)
 --   review summaries            Index Only Scan on reviews_reviewee_idx /
 --                               dog_reviews_dog_idx, Heap Fetches near 0
 --   booking.ListActive          unpaginated: the live statuses come from
@@ -210,6 +212,20 @@ SELECT EXISTS (
            OR (status = 'pending' AND acceptance_deadline_at > :'cutoff_now'::timestamptz)
            OR status IN ('confirmed', 'in_progress')
         )
+);
+
+\echo
+\echo ==== booking.LockOwner (internal/booking/repository.go), probe-owner
+:explain
+SELECT pg_advisory_xact_lock(:probe_owner::bigint);
+
+\echo
+\echo ==== booking.WaitingCount (internal/booking/repository.go), probe-owner
+:explain
+SELECT count(*) FROM bookings
+WHERE owner_id = :probe_owner AND status IN ('awaiting_payment', 'pending') AND (
+      (status = 'awaiting_payment' AND payment_deadline_at > :'cutoff_unpaid'::timestamptz)
+   OR (status = 'pending' AND acceptance_deadline_at > :'cutoff_now'::timestamptz)
 );
 
 \echo

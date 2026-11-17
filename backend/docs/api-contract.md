@@ -1029,6 +1029,7 @@ After paying, the provider redirects to
 | 409 | `walker_out_of_range` | Pickup point is outside the walker's `service_radius_km` |
 | 409 | `walker_unavailable` | Walker already has an overlapping held/confirmed booking |
 | 409 | `dog_already_booked` | This dog already has an overlapping booking |
+| 409 | `too_many_waiting_bookings` | Owner already has 5 unexpired `awaiting_payment` / `pending` bookings |
 | 500 | `booking_create_failed`, `dog_read_failed`, `review_check_failed` | |
 
 ### GET `/bookings`
@@ -1890,6 +1891,7 @@ booking or chat into one. A push not delivered within 20 minutes is dropped.
 | `walker_out_of_range` | 409 | Booking create |
 | `walker_unavailable` | 409 | Booking create |
 | `dog_already_booked` | 409 | Booking create |
+| `too_many_waiting_bookings` | 409 | Booking create |
 | `booking_not_payable` | 409 | Pay |
 | `payment_window_expired` | 409 | Pay |
 | `payment_already_made` | 409 | Pay |

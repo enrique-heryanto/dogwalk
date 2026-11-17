@@ -28,6 +28,8 @@ export function createBookingErrorMessage(error: unknown, dogName: string) {
       return "This walker isn't taking bookings right now. Pick another walker."
     case 'walker_out_of_range':
       return "This walker doesn't cover that pickup point. Pick another walker."
+    case 'too_many_waiting_bookings':
+      return 'You have too many bookings waiting on payment or a walker. Try again once one is settled.'
     case 'self_booking':
       return "You can't book yourself as the walker."
     case 'dog_not_found':

@@ -2,6 +2,7 @@ package booking
 
 import (
 	"errors"
+	"fmt"
 
 	"dogwalk/pkg/apperr"
 )
@@ -49,6 +50,10 @@ func errWalkerNotAcceptingBookings() *apperr.Error {
 
 func errWalkerUnavailable() *apperr.Error {
 	return apperr.Conflict("walker_unavailable", "this walker is no longer available for that time")
+}
+
+func errTooManyWaitingBookings() *apperr.Error {
+	return apperr.Conflict("too_many_waiting_bookings", fmt.Sprintf("you have %d bookings awaiting payment or a walker's answer - wait for one to settle first", maxWaitingBookings))
 }
 
 func errDogAlreadyBooked() *apperr.Error {

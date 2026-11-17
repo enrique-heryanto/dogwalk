@@ -36,6 +36,13 @@ const (
 	// within it still counts; one after it is refunded. No new checkout can
 	// be started during it.
 	paymentConfirmGrace = 2 * time.Minute
+	// maxWaitingBookings caps the bookings one owner may have waiting at once:
+	// awaiting payment or awaiting the walker's answer. Each blocks a walker's
+	// slot and costs provider calls, so without it one account could book
+	// every nearby walker and never pay - or pay, then cancel the still-pending
+	// bookings for a full refund. Confirmed walks don't count: the walker
+	// chose to take those.
+	maxWaitingBookings = 5
 	// acceptanceWindow is how long the walker has to answer a paid booking (ST04).
 	acceptanceWindow = 20 * time.Minute
 	// startEarlyWindow is how long before scheduled_at the walker may start a
@@ -83,6 +90,8 @@ const (
 )
 
 type Repository interface {
+	LockOwner(ctx context.Context, ownerID int64) error
+	WaitingCount(ctx context.Context, ownerID int64, cutoffs HoldCutoffs) (int, error)
 	LockWalker(ctx context.Context, walkerID int64) (Walker, error)
 	LockDog(ctx context.Context, ownerID, dogID int64) (int, error)
 	WalkerBusy(ctx context.Context, walkerID int64, slot Slot, cutoffs HoldCutoffs) (bool, error)
@@ -230,7 +239,8 @@ func NewService(d Deps) *Service {
 // gets walker_unavailable. LockWalker only covers the instant of creation:
 // without it, two bookings arriving together could both find the slot free
 // before either inserted. LockDog does the same for the dog, so one dog
-// can't be booked with two walkers at once.
+// can't be booked with two walkers at once. LockOwner, taken first, does
+// the same for the owner's maxWaitingBookings count.
 func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, error) {
 	// Any account can be both owner and walker, so a user with a walker
 	// profile could otherwise book themselves.
@@ -248,6 +258,19 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Booking, string, 
 
 	var created Booking
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		// Lock before counting: parallel requests for different walkers
+		// would otherwise all count the same waiting bookings and all pass.
+		if err := s.repo.LockOwner(ctx, p.OwnerID); err != nil {
+			return err
+		}
+		waiting, err := s.repo.WaitingCount(ctx, p.OwnerID, holdCutoffs(s.clock.Now()))
+		if err != nil {
+			return err
+		}
+		if waiting >= maxWaitingBookings {
+			return errTooManyWaitingBookings()
+		}
+
 		w, err := s.repo.LockWalker(ctx, p.WalkerID)
 		if err != nil {
 			if errors.Is(err, ErrWalkerNotFound) {

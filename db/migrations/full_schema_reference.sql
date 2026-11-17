@@ -162,6 +162,9 @@ CREATE INDEX bookings_walker_idx ON bookings (walker_id, scheduled_at DESC, id D
 -- Expiry sweeps.
 CREATE INDEX bookings_payment_deadline_idx ON bookings (payment_deadline_at)
     WHERE status = 'awaiting_payment';
+-- Waiting-booking cap per owner, checked on every booking creation.
+CREATE INDEX bookings_owner_waiting_idx ON bookings (owner_id)
+    WHERE status IN ('awaiting_payment', 'pending');
 CREATE INDEX bookings_acceptance_deadline_idx ON bookings (acceptance_deadline_at)
     WHERE status = 'pending';
 -- Late / no-show sweeps, and end reminder / auto-complete sweeps (ST08).
