@@ -894,7 +894,11 @@ func (s *Service) Cancel(ctx context.Context, p CancelParams) (Booking, error) {
 		b.Status = StatusCancelled
 		b.CancelledAt = &now
 		b.CancellationReason = reason
-		b.RefundAmount = refund
+		// Keep a refund already recorded: a payment confirmed after the hold
+		// lapsed is refunded while the booking is still awaiting_payment.
+		if refund != nil {
+			b.RefundAmount = refund
+		}
 		if b.UpdatedAt, err = s.repo.UpdateState(ctx, b); err != nil {
 			return err
 		}
@@ -1170,8 +1174,11 @@ func (s *Service) MarkLate(ctx context.Context) (int, error) {
 // booking gets its own transaction.
 //
 //   - Owner no-show (the walker reported them missing and the deadline
-//     passed): the late-cancellation split - the owner gets that share back,
-//     the walker earns the rest.
+//     passed): the owner is refunded in full and the walker earns nothing -
+//     the report is only the walker's word, so paying for it would invite
+//     false ones. (An owner who cancels themselves after the report gets the
+//     late-cancellation split instead: that's their own choice, not the
+//     walker's word; see ownerRefund.)
 //   - Walker no-show (the slot ended): the owner is refunded in full and the
 //     walker earns nothing.
 func (s *Service) CancelNoShows(ctx context.Context) (int, error) {

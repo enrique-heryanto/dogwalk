@@ -110,3 +110,25 @@ func TestConfirmPayment(t *testing.T) {
 		})
 	}
 }
+
+func (p *confirmPayments) CancelCheckout(context.Context, int64) error { return nil }
+
+// A payment confirmed after the hold lapsed is refunded while the booking is
+// still awaiting_payment; the owner cancelling it then must keep that refund.
+func TestCancelKeepsLatePaymentRefund(t *testing.T) {
+	refunded := int64(50_000)
+	b := Booking{ID: 1, OwnerID: 7, Status: StatusAwaitingPayment, TotalPrice: refunded, RefundAmount: &refunded}
+	repo := &confirmRepo{b: b}
+	s := NewService(Deps{
+		Repo: repo, Tx: inlineTx{}, Payments: &confirmPayments{},
+		Notifier: nopNotify{}, Publisher: nopNotify{}, Clock: fixedClock(time.Now()),
+	})
+
+	got, err := s.Cancel(context.Background(), CancelParams{UserID: 7, BookingID: 1})
+	if err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	if got.Status != StatusCancelled || got.RefundAmount == nil || *got.RefundAmount != refunded {
+		t.Errorf("status %s, refund_amount %v; want cancelled, %d", got.Status, got.RefundAmount, refunded)
+	}
+}
