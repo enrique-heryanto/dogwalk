@@ -13,8 +13,9 @@ docker compose -p dogwalk-perf --profile seed run --rm seed \
 docker compose -p dogwalk-perf down
 ```
 For a quick smoke run of the perf seed, add -v users=20000 -v bookings=200000 before -f.
-Walker density: -v walkers=0.31 (share of located users with a walker profile) and
--v accepting=0.85 (share of those accepting bookings, the ones search scans); defaults shown.
+Walker density: -v walkers (share of located users with a walker profile, default 0.31)
+and -v accepting (share of those accepting bookings, the ones search scans, default 0.85).
+The perf command above overrides walkers to 0.66 for a denser search.
 
 # Switching
 ## Use dev
