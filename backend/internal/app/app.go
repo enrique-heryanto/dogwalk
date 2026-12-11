@@ -149,6 +149,8 @@ func Jobs(s Services) []worker.Job {
 		{Name: "cancel_no_show_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.CancelNoShows},
 		{Name: "remind_unended_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.RemindUnended},
 		{Name: "auto_end_walks", Every: time.Minute, Timeout: 50 * time.Second, Run: s.Booking.AutoEnd},
+		// Refunds and checkout closings the jobs and requests above queued.
+		{Name: "send_payment_tasks", Every: 5 * time.Second, Timeout: 50 * time.Second, Run: s.Payment.RunTasks},
 	}
 }
 

@@ -136,3 +136,62 @@ func (r *sqlxRepository) execChanged(ctx context.Context, query string, args ...
 
 	return n > 0, nil
 }
+
+// CreateTask queues a provider call for after commit; it joins the caller's
+// transaction, so the task exists only if the change that caused it commits.
+func (r *sqlxRepository) CreateTask(ctx context.Context, paymentID int64, kind string, amount *int64) error {
+	const query = `
+		INSERT INTO payment_tasks (payment_id, kind, amount, status, attempts, run_at)
+		VALUES ($1, $2, $3, 'pending', 0, now())
+	`
+	_, err := r.ext(ctx).ExecContext(ctx, query, paymentID, kind, amount)
+	return err
+}
+
+// ClaimTasks takes up to limit due tasks and leases them: run_at moves lease
+// ahead, so no other worker claims them meanwhile, and a worker that dies
+// mid-call leaves them to be retried once the lease runs out. SKIP LOCKED
+// lets several workers claim side by side. It's one statement, so no
+// transaction stays open across the provider calls that follow.
+func (r *sqlxRepository) ClaimTasks(ctx context.Context, limit int, lease time.Duration) ([]Task, error) {
+	const query = `
+		UPDATE payment_tasks t
+		SET attempts = t.attempts + 1, run_at = now() + $2 * interval '1 second', updated_at = now()
+		FROM payments p
+		WHERE p.id = t.payment_id AND t.id IN (
+			SELECT id FROM payment_tasks
+			WHERE status = 'pending' AND run_at <= now()
+			ORDER BY run_at
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		)
+		RETURNING t.id, t.payment_id, t.kind, t.amount, t.attempts,
+		          p.booking_id, p.provider, p.checkout_ref, p.payment_ref
+	`
+	var tasks []Task
+	err := sqlx.SelectContext(ctx, r.ext(ctx), &tasks, query, limit, lease.Seconds())
+	return tasks, err
+}
+
+func (r *sqlxRepository) FinishTask(ctx context.Context, id int64) error {
+	const query = `UPDATE payment_tasks SET status = 'done', last_error = NULL, updated_at = now() WHERE id = $1`
+
+	_, err := r.ext(ctx).ExecContext(ctx, query, id)
+	return err
+}
+
+// RetryTask leaves the task pending, due again after delay (by the database's
+// clock, the same one ClaimTasks compares against).
+func (r *sqlxRepository) RetryTask(ctx context.Context, id int64, delay time.Duration, lastError string) error {
+	const query = `UPDATE payment_tasks SET run_at = now() + $2 * interval '1 second', last_error = $3, updated_at = now() WHERE id = $1`
+
+	_, err := r.ext(ctx).ExecContext(ctx, query, id, delay.Seconds(), lastError)
+	return err
+}
+
+func (r *sqlxRepository) FailTask(ctx context.Context, id int64, lastError string) error {
+	const query = `UPDATE payment_tasks SET status = 'failed', last_error = $2, updated_at = now() WHERE id = $1`
+
+	_, err := r.ext(ctx).ExecContext(ctx, query, id, lastError)
+	return err
+}

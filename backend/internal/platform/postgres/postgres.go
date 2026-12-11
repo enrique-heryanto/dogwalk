@@ -13,7 +13,7 @@ func Connect(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Cap the pool so a slow dependency (Stripe inside Pay/Cancel) queues
+	// Cap the pool so a slow dependency (Stripe inside Pay) queues
 	// requests here instead of exhausting Postgres's max_connections (100).
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(25)

@@ -19,6 +19,33 @@ type Repository interface {
 	MarkPaid(ctx context.Context, id int64, paidAt time.Time) (bool, error)
 	MarkExpired(ctx context.Context, id int64) error
 	MarkRefunded(ctx context.Context, id, amount int64, refundedAt time.Time) (bool, error)
+	CreateTask(ctx context.Context, paymentID int64, kind string, amount *int64) error
+	ClaimTasks(ctx context.Context, limit int, lease time.Duration) ([]Task, error)
+	FinishTask(ctx context.Context, id int64) error
+	RetryTask(ctx context.Context, id int64, delay time.Duration, lastError string) error
+	FailTask(ctx context.Context, id int64, lastError string) error
+}
+
+const (
+	// taskBatchSize is how many tasks one RunTasks claims.
+	taskBatchSize = 20
+	// taskLease keeps a claimed task from being claimed again while it's being
+	// sent. It outlasts the job's timeout (app.Jobs, 50s), so a task is only
+	// re-claimed once the worker that took it is done or dead.
+	taskLease = 2 * time.Minute
+	// taskMaxAttempts gives up on a task after this many tries. With
+	// taskBackoff that's about 5 hours, well inside Stripe's 24-hour
+	// idempotency-key window, so a late retry can't refund twice.
+	taskMaxAttempts = 10
+)
+
+// taskBackoff is the wait after a task's attempts-th failure: 2, 4, 8 ...
+// minutes, capped at an hour.
+func taskBackoff(attempts int) time.Duration {
+	if attempts >= 6 {
+		return time.Hour
+	}
+	return time.Minute << attempts
 }
 
 // Provider is one payment gateway with a hosted checkout page (Stripe
@@ -219,15 +246,12 @@ func (s *Service) MarkPaid(ctx context.Context, paymentID int64, paidAt time.Tim
 	return changed, nil
 }
 
-// Refund sends amount (whole rupiah, at most what was paid) of the booking's
-// paid payment back - all of it, or part of it for a late cancellation. A
-// payment is refunded at most once. The row is updated before the provider is
-// called because this runs inside the caller's transaction: if the provider
-// call fails, returning the error rolls the row back too, and the idempotency
-// key makes the retry safe at the provider.
-//
-// shortcut: a commit that fails after the provider call succeeds leaves the owner refunded but the booking active;
-// upgrade to an outbox (the tx only records a pending refund, a worker sends it to the provider after commit and retries) before running at real volume.
+// Refund records that amount (whole rupiah, at most what was paid) of the
+// booking's paid payment goes back - all of it, or part of it for a late
+// cancellation. A payment is refunded at most once. It runs in the caller's
+// transaction and only queues the provider call: RunTasks sends it after the
+// commit, so a refund is sent if and only if the change that caused it
+// committed.
 func (s *Service) Refund(ctx context.Context, bookingID, amount int64, refundedAt time.Time) error {
 	p, err := s.repo.FindLive(ctx, bookingID)
 	if err != nil || p.Status != StatusPaid {
@@ -241,32 +265,30 @@ func (s *Service) Refund(ctx context.Context, bookingID, amount int64, refundedA
 			fmt.Errorf("refund of %d is outside payment %d's amount %d", amount, p.ID, p.Amount))
 	}
 
-	provider, ok := s.providers[p.Provider]
-	if !ok {
+	if _, ok := s.providers[p.Provider]; !ok {
 		return apperr.Internal("refund_failed", "could not refund the payment", fmt.Errorf("provider %q not configured", p.Provider))
 	}
 
-	if _, err := s.repo.MarkRefunded(ctx, p.ID, amount, refundedAt); err != nil {
+	// Only the call that moves it out of paid queues a refund.
+	changed, err := s.repo.MarkRefunded(ctx, p.ID, amount, refundedAt)
+	if err == nil && !changed {
+		err = fmt.Errorf("payment %d is no longer paid", p.ID)
+	}
+	if err != nil {
 		return apperr.Internal("refund_record_failed", "could not record the refund", err)
 	}
-
-	err = provider.Refund(ctx, RefundParams{
-		CheckoutRef:    p.CheckoutRef,
-		PaymentRef:     p.PaymentRef,
-		Amount:         amount,
-		IdempotencyKey: fmt.Sprintf("refund-payment-%d", p.ID),
-	})
-	if err != nil {
-		return apperr.Internal("refund_failed", "could not refund the payment", err)
+	if err := s.repo.CreateTask(ctx, p.ID, TaskRefund, &amount); err != nil {
+		return apperr.Internal("refund_record_failed", "could not record the refund", err)
 	}
 
 	return nil
 }
 
-// CancelCheckout closes the booking's open checkout, if any, so it can't be
-// paid any more. If the provider reports it was paid in the meantime, the
-// attempt is left pending: the paid webhook will arrive, find the booking no
-// longer awaiting payment, and refund it.
+// CancelCheckout queues closing the booking's open checkout, if any, so it
+// can't be paid any more. It runs in the caller's transaction; RunTasks closes
+// the checkout after the commit. The attempt stays pending until then: if the
+// owner pays first, the paid webhook still finds it pending, sees the booking
+// no longer awaiting payment, and refunds it.
 func (s *Service) CancelCheckout(ctx context.Context, bookingID int64) error {
 	p, err := s.repo.FindLive(ctx, bookingID)
 	if err != nil {
@@ -279,30 +301,93 @@ func (s *Service) CancelCheckout(ctx context.Context, bookingID int64) error {
 		return nil
 	}
 
-	provider, ok := s.providers[p.Provider]
-	if !ok {
-		return apperr.Internal("checkout_expire_failed", "could not close the payment", fmt.Errorf("provider %q not configured", p.Provider))
-	}
-
-	expired, err := provider.ExpireCheckout(ctx, p.CheckoutRef)
-	if err != nil {
+	if err := s.repo.CreateTask(ctx, p.ID, TaskExpireCheckout, nil); err != nil {
 		return apperr.Internal("checkout_expire_failed", "could not close the payment", err)
-	}
-	if !expired {
-		// The provider says the checkout was completed, but the row is still
-		// pending. Either the paid webhook hasn't been applied yet (its retry
-		// will mark it paid and refund it, since the booking is no longer
-		// waiting for payment), or a delayed payment method is still
-		// settling and may never pay. If no paid webhook ever lands, nothing
-		// else will notice, so leave a trail for manual reconciliation.
-		log.Printf("payment %d (booking %d): %s checkout %q was completed but the payment is still pending; if no paid webhook follows, check its payment status with the provider and refund manually if it was paid",
-			p.ID, bookingID, p.Provider, p.CheckoutRef)
-		return nil
-	}
-
-	if err := s.repo.MarkExpired(ctx, p.ID); err != nil {
-		return apperr.Internal("payment_update_failed", "could not record the payment", err)
 	}
 
 	return nil
+}
+
+// RunTasks sends up to taskBatchSize queued provider calls (worker job), with
+// no transaction open. A failed one is retried with backoff and given up on
+// after taskMaxAttempts; a given-up refund is money owed, so it's logged for
+// someone to send by hand. It returns how many it sent and every failure,
+// joined.
+func (s *Service) RunTasks(ctx context.Context) (int, error) {
+	tasks, err := s.repo.ClaimTasks(ctx, taskBatchSize, taskLease)
+	if err != nil {
+		return 0, fmt.Errorf("claim payment tasks: %w", err)
+	}
+
+	var (
+		sent int
+		errs []error
+	)
+	for _, t := range tasks {
+		runErr := s.runTask(ctx, t)
+		var err error
+		switch {
+		case runErr == nil:
+			err = s.repo.FinishTask(ctx, t.ID)
+			sent++
+		case t.Attempts >= taskMaxAttempts:
+			log.Printf("payment task %d (%s, payment %d, booking %d) gave up after %d attempts, needs manual handling: %v",
+				t.ID, t.Kind, t.PaymentID, t.BookingID, t.Attempts, runErr)
+			err = s.repo.FailTask(ctx, t.ID, runErr.Error())
+		default:
+			err = s.repo.RetryTask(ctx, t.ID, taskBackoff(t.Attempts), runErr.Error())
+		}
+		if runErr != nil {
+			errs = append(errs, fmt.Errorf("payment task %d: %w", t.ID, runErr))
+		}
+		// The lease still covers a task whose result wasn't saved: it's sent
+		// again later, which the idempotency key / expire check make safe.
+		if err != nil {
+			errs = append(errs, fmt.Errorf("payment task %d: save result: %w", t.ID, err))
+		}
+	}
+
+	return sent, errors.Join(errs...)
+}
+
+// runTask makes one task's provider call.
+func (s *Service) runTask(ctx context.Context, t Task) error {
+	provider, ok := s.providers[t.Provider]
+	if !ok {
+		return fmt.Errorf("provider %q not configured", t.Provider)
+	}
+
+	switch t.Kind {
+	case TaskRefund:
+		if t.Amount == nil {
+			return errors.New("refund task has no amount")
+		}
+		return provider.Refund(ctx, RefundParams{
+			CheckoutRef:    t.CheckoutRef,
+			PaymentRef:     t.PaymentRef,
+			Amount:         *t.Amount,
+			IdempotencyKey: fmt.Sprintf("refund-payment-%d", t.PaymentID),
+		})
+
+	case TaskExpireCheckout:
+		expired, err := provider.ExpireCheckout(ctx, t.CheckoutRef)
+		if err != nil {
+			return err
+		}
+		if !expired {
+			// The provider says the checkout was completed, but the row is still
+			// pending. Either the paid webhook hasn't been applied yet (its retry
+			// will mark it paid and refund it, since the booking is no longer
+			// waiting for payment), or a delayed payment method is still
+			// settling and may never pay. If no paid webhook ever lands, nothing
+			// else will notice, so leave a trail for manual reconciliation.
+			log.Printf("payment %d (booking %d): %s checkout %q was completed but the payment is still pending; if no paid webhook follows, check its payment status with the provider and refund manually if it was paid",
+				t.PaymentID, t.BookingID, t.Provider, t.CheckoutRef)
+			return nil
+		}
+		return s.repo.MarkExpired(ctx, t.PaymentID)
+
+	default:
+		return fmt.Errorf("unknown task kind %q", t.Kind)
+	}
 }

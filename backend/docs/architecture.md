@@ -33,8 +33,11 @@ Both are thin: they do nothing except call, in order, `config.Load` -> `postgres
 - `cmd/worker` builds the exact same domain services as `cmd/api` (via `app.WireServices`,
   which skips HTTP handlers and the realtime broker) and runs the jobs `app.Jobs` lists, on a timer
   (`internal/worker`). Exactly one instance of this process should run. Today that's the
-  two booking expiry jobs: unpaid bookings past their payment window (closes the checkout)
-  and paid bookings the walker didn't answer in time (refunds). It also runs the asynq
+  booking sweepers (expiring unpaid and unanswered bookings, late, no-show and unended
+  walks) and `send_payment_tasks`, which sends the refunds and checkout closings the rest
+  of the app queued in `payment_tasks` (an outbox: the row is written in the same
+  transaction as the booking change, the provider is called only after it commits, and
+  failures retry with backoff). It also runs the asynq
   server that consumes push notification tasks (`app.TaskHandlers`); either process
   enqueues them through `notification.Service.Notify`.
 

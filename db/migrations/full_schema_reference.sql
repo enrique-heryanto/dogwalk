@@ -202,6 +202,23 @@ CREATE TABLE payments (
 CREATE UNIQUE INDEX payments_booking_live_idx ON payments (booking_id)
     WHERE status IN ('pending', 'paid');
 
+-- Provider calls owed after commit (outbox): refunds to send, checkouts to
+-- close. Sent by the worker's send_payment_tasks job, retried with backoff.
+CREATE TABLE payment_tasks (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    payment_id BIGINT NOT NULL REFERENCES payments (id),
+    kind       TEXT NOT NULL,    -- 'refund' | 'expire_checkout' (checked in app)
+    amount     BIGINT,           -- refunds only, whole rupiah
+    status     TEXT NOT NULL,    -- 'pending' | 'done' | 'failed' (checked in app)
+    attempts   INT NOT NULL,
+    last_error TEXT,
+    run_at     TIMESTAMPTZ NOT NULL,  -- next try; a claimed task's lease
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX payment_tasks_due_idx ON payment_tasks (run_at) WHERE status = 'pending';
+
 CREATE TABLE messages (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     booking_id BIGINT NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,

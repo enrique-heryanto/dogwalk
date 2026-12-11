@@ -50,8 +50,9 @@ type StripeProvider struct {
 }
 
 func NewStripeProvider(opts StripeOptions) *StripeProvider {
-	// Callers hold a booking row lock and a DB connection during these calls,
-	// so the SDK defaults (80s timeout, 2 retries) could hold both for minutes.
+	// CreateCheckout runs under Pay's booking row lock and DB connection, and
+	// the payment worker sends its tasks one at a time, so the SDK defaults
+	// (80s timeout, 2 retries) could stall either for minutes.
 	cfg := &stripe.BackendConfig{
 		HTTPClient:        &http.Client{Timeout: stripeRequestTimeout},
 		MaxNetworkRetries: stripe.Int64(1),

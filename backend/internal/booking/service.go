@@ -132,7 +132,8 @@ type TxRunner interface {
 
 // PaymentProcessor runs the booking's payment (payment). Every method joins
 // the caller's transaction, so a failed state change rolls the payment row
-// back too.
+// back too. Refund and CancelCheckout make no provider call: they queue one,
+// which payment's worker job sends once the transaction commits.
 type PaymentProcessor interface {
 	// StartCheckout returns the hosted checkout URL to send the owner to,
 	// reusing the booking's open checkout if it has one.
@@ -140,9 +141,9 @@ type PaymentProcessor interface {
 	// MarkPaid records a confirmed payment; false means it already was
 	// (a repeated webhook).
 	MarkPaid(ctx context.Context, paymentID int64, paidAt time.Time) (bool, error)
-	// Refund sends amount (whole rupiah, at most what was paid) back.
+	// Refund queues amount (whole rupiah, at most what was paid) to go back.
 	Refund(ctx context.Context, bookingID, amount int64, refundedAt time.Time) error
-	// CancelCheckout closes the booking's open checkout so it can't be paid.
+	// CancelCheckout queues closing the booking's open checkout so it can't be paid.
 	CancelCheckout(ctx context.Context, bookingID int64) error
 }
 

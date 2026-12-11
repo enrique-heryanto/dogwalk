@@ -40,3 +40,27 @@ type NewPayment struct {
 	Currency    string
 	Status      string
 }
+
+// Task kinds and statuses for payment_tasks (the outbox).
+const (
+	TaskRefund         = "refund"
+	TaskExpireCheckout = "expire_checkout"
+
+	TaskPending = "pending"
+	TaskDone    = "done"
+	TaskFailed  = "failed"
+)
+
+// Task is a claimed payment_tasks row: a provider call owed after commit,
+// with what the provider needs from its payment.
+type Task struct {
+	ID          int64   `db:"id"`
+	PaymentID   int64   `db:"payment_id"`
+	Kind        string  `db:"kind"`
+	Amount      *int64  `db:"amount"`
+	Attempts    int     `db:"attempts"`
+	BookingID   int64   `db:"booking_id"`
+	Provider    string  `db:"provider"`
+	CheckoutRef string  `db:"checkout_ref"`
+	PaymentRef  *string `db:"payment_ref"`
+}
