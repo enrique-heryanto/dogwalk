@@ -1,3 +1,12 @@
+# seeders
+
+`seed.sql` (dev data, password `password123`), `seed_perf.sql` (large perf data set),
+`seed_perf_bench.sql` (benchmark queries). Every command runs from the repo root and is
+**DESTRUCTIVE**: seeding truncates everything first.
+
+Volume names below (`dogwalk_pgdata`, `dogwalk-perf_pgdata`) assume the checkout folder is
+named `dogwalk`; compose prefixes volumes with the folder name.
+
 # First-time setup: seed each one once
 ## Dev data (dogwalk_pgdata)
 ```bash

@@ -1,44 +1,20 @@
 # dogwalk backend
 
 Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Two processes:
-`cmd/api` (HTTP) and `cmd/worker` (expiry jobs + push notification queue; run exactly one).
+`cmd/api` (HTTP) and `cmd/worker` (booking sweepers, the payment outbox and the push notification queue; run exactly one).
 
 - Architecture, domain boundaries and conventions: [docs/architecture.md](docs/architecture.md)
 - API contract: [docs/api-contract.md](docs/api-contract.md); Bruno collection in `docs/bruno/`
 
-## Option 1: whole stack in Docker (easiest)
+To run the whole stack in Docker, see the [root README](../README.md). The rest of this
+file runs the Go processes locally.
 
-From `dogwalk/` (one level up):
-
-```
-cp frontend/.env.example frontend/.env        # baked into the frontend build
-docker compose up --build                     # http://localhost
-docker compose --profile seed run --rm seed   # optional, DESTRUCTIVE: truncates, then seeds (password password123)
-docker compose down -v                        # stop and wipe the DB and uploads volumes
-```
-
-This runs Postgres+PostGIS, Redis, migrations, `api`, `worker`, the Stripe emulator, the
-frontend and a `gateway` nginx. The gateway is the only origin the browser uses: `/api` and
-`/uploads` go to `api`, everything else to `frontend`.
-
-| Service | URL |
-|---|---|
-| App (gateway) | http://localhost (`FRONTEND_PORT`) |
-| API | http://localhost/api/v1/... (no host port, so the gateway's auth rate limit can't be skipped) |
-| Stripe emulator | http://localhost:4000 (`STRIPE_PORT`) |
-| Postgres | localhost:5433 (`DB_PORT`) |
-| Redis | localhost:6379 (`REDIS_PORT`) |
-| asynqmon (push queue UI) | http://127.0.0.1:8090 (`ASYNQMON_PORT`) |
-
-Override ports with those variables, e.g. `FRONTEND_PORT=5174 docker compose up`.
-Backend env comes from `x-backend-env` in `compose.yaml`, not from `backend/.env`.
-
-## Option 2: run the Go processes locally
+## Run locally
 
 Requirements: Go 1.26+, Docker (for Postgres/Redis), Node (for the Stripe emulator),
 the [golang-migrate CLI](https://github.com/golang-migrate/migrate) if you migrate by hand.
 
-1. Start Postgres (needs PostGIS) and Redis, and apply migrations. From `dogwalk/`:
+1. Start Postgres (needs PostGIS) and Redis, and apply migrations. From the repo root:
 
    ```
    docker compose up -d db redis migrate
@@ -75,7 +51,8 @@ the [golang-migrate CLI](https://github.com/golang-migrate/migrate) if you migra
    To build binaries instead: `go build -o bin/api ./cmd/api && go build -o bin/worker ./cmd/worker`
    (`bin/` is gitignored; a bare `go build ./cmd/api` drops an untracked `api` binary here).
 
-5. Optional seed data (DESTRUCTIVE): `psql "$DATABASE_URL" -f ../db/seeders/seed.sql`.
+5. Optional seed data (DESTRUCTIVE): `psql "$DATABASE_URL" -f ../db/seeders/seed.sql`
+   (more options in [db/seeders](../db/seeders/README.md)).
 
 ## Payments while developing
 

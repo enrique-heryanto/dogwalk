@@ -959,7 +959,7 @@ decided per booking by `owner_id` / `walker_id`, never by the account.
 | `early_end_reason`, `ended_early` | `ended_early` is derived: the walk ran under 80% of `duration_minutes`. The reason is only kept then |
 | `cancelled_at`, `cancellation_reason` | set on cancel |
 | `cancelled_by` | `"pet-owner"`, `"walker"`, or `"system"` (no-show; `owner_missing_at` set means it was the owner's) |
-| `refund_amount` | whole rupiah back to the owner: on a cancel, or a late walk's penalty on completion. `null` if nothing was refunded |
+| `refund_amount` | whole rupiah back to the owner: on a cancel, or a late walk's penalty on completion. `null` if nothing was refunded. Set as soon as the refund is decided; the worker sends it to the provider a few seconds later and retries for up to ~5 h if it fails, so a provider outage never fails the request |
 | `free_cancellation_until`, `late_cancellation_refund` | **Owner's view of a `confirmed`, not-late booking only**: a full refund before `free_cancellation_until`, `late_cancellation_refund` after. `null` otherwise (a pending or late booking always refunds in full) |
 | `is_late` | the walker hadn't started by `late_at`. Stays `true` once set |
 | `owner_reviewed_at`, `walker_reviewed_at` | set when that side submits its post-walk review. A `completed` booking with the caller's side still `null` is what `409 pending_review` is about |
@@ -1180,7 +1180,7 @@ JSON body; an empty body is fine.
 | 404 | `booking_not_found` | |
 | 409 | `booking_not_cancellable` | Owner: status isn't `awaiting_payment` / `pending` / `confirmed`. Walker: status isn't `confirmed` |
 | 409 | `cancellation_reason_required` | Walker sent no (or a blank) `reason` |
-| 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `payment_update_failed`, `refund_failed`, `refund_record_failed`, `earning_record_failed` | |
+| 500 | `booking_cancel_failed`, `payment_read_failed`, `checkout_expire_failed`, `refund_failed`, `refund_record_failed`, `earning_record_failed` | |
 
 ### POST `/bookings/:id/accept` — the booking's walker
 

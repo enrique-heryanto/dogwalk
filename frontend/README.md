@@ -5,7 +5,7 @@ React 19 + Vite + React Router + SWR + Tailwind. Architecture: [docs/architectur
 ## Run (dev)
 
 Requirements: Node 24 (what the Docker build uses), and the backend running on `:8080`
-(see `dogwalk/backend/README.md`).
+(see [backend/README.md](../backend/README.md)).
 
 ```bash
 cp .env.example .env   # leave VITE_API_URL empty in dev
@@ -19,9 +19,8 @@ Set `VITE_API_URL` only when serving the frontend from a different origin than t
 
 ## Run with Docker
 
-From `dogwalk/`: `docker compose up --build`, then open http://localhost. The gateway
-serves this app and forwards `/api` and `/uploads` to the backend. `.env` is baked in at
-build time, so rebuild after changing it.
+See the [root README](../README.md). `.env` is baked in at build time, so rebuild after
+changing it.
 
 ## Scripts
 

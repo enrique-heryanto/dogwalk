@@ -6,7 +6,7 @@ Go + Gin JSON API (with a Server-Sent Events stream) for the Dog Walker app. Con
 
 ```
 cmd/api          HTTP process (REST + SSE)
-cmd/worker       background process (deadline/expiry jobs + asynq push notification tasks)
+cmd/worker       background process (booking sweepers, payment outbox sender, asynq push notification tasks)
 internal/config  env -> typed Config
 internal/app     composition root: wires repos -> services -> handlers, routes, realtime broker, jobs
 internal/server  gin.Engine, /api/v1, /healthz
@@ -123,8 +123,9 @@ same client carries realtime events (`cmd/api`) and the asynq push notification 
 
 The scheduler and job registry that `cmd/worker` runs. Each job is thin: it calls one
 method on a domain service (e.g. `booking.Service.ExpireUnpaid`) on a fixed interval
-and logs the result. All the actual deadline/expiry logic lives inside the `booking`
-domain, not here — this package is just the clock that triggers it.
+and logs the result. All the actual logic lives inside the domains (`booking`'s
+deadline sweepers, `payment.Service.RunTasks` for the outbox), not here — this package
+is just the clock that triggers it.
 
 ### `internal/platform/postgres`
 
@@ -214,7 +215,7 @@ actual cross-domain wiring in this app:
   repository interface it declares, which `user`'s data satisfies.
 - `booking` is the hub of the graph. It declares these consumer-side interfaces:
   `PaymentProcessor` (implemented by `payment`, to start a checkout, record a confirmed
-  payment, refund, or close a checkout),
+  payment, or queue a refund or a checkout closing in the outbox),
   `ReviewGate` (implemented by `review`, to block a new booking or an accept until
   the user's pending reviews are done), `Notifier` (implemented by `notification`, to fire
   lifecycle notifications), `DogReader` (implemented by `dog`, to look up the
@@ -309,15 +310,21 @@ retry. The booking only moves to `pending` when the provider's signed webhook
 (`POST /api/v1/webhooks/payments/stripe`) confirms the payment. Never treat the redirect
 back to the frontend as proof of payment.
 
-- **Locally** the provider is [Vercel Labs `emulate`](https://github.com/vercel-labs/emulate):
+- **Locally** the provider is [Vercel Labs `emulate`](https://github.com/vercel-labs/emulate),
   a stateful Stripe fake with a hosted checkout page that delivers signed webhooks to the
-  API. To pay without a browser,
-  `curl -X POST <checkout_url>/complete`. It has no refunds API, hence
-  `STRIPE_SIMULATE_REFUNDS=true`. Pass `--port 4000`: it otherwise honors `PORT`.
-- **Real Stripe test mode**: unset `STRIPE_API_BASE`, set a `sk_test_` key, create a
-  product and put its id in `STRIPE_PRODUCT_ID`, set `STRIPE_SIMULATE_REFUNDS=false`,
-  and forward webhooks with `stripe listen --forward-to localhost:8080/api/v1/webhooks/payments/stripe`
-  (it prints the `whsec_` secret for `STRIPE_WEBHOOK_SECRET`).
+  API. How to run it, pay without a browser, or switch to real Stripe test mode: see
+  "Payments while developing" in [the README](../README.md).
+- **Refunds and checkout closings go through an outbox** (`payment_tasks`). `Refund` and
+  `CancelCheckout` run inside the caller's booking transaction and only write a task row
+  (a refund also marks the payment `refunded` right away). The worker's
+  `send_payment_tasks` job (every 5 s) claims due tasks with a lease, makes the provider
+  call with no transaction open, and retries failures with backoff (2, 4, 8 … min, capped
+  at 1 h) for up to 10 attempts (about 5 h). So a provider call happens if and only if
+  the booking change that caused it committed, and a slow provider never holds a row
+  lock. Refunds carry the idempotency key `refund-payment-<payment id>`, so a re-sent
+  task can't refund twice. A task that gives up is marked `failed` and logged: that's
+  money owed, to be handled by hand. Closing a checkout the provider reports as already
+  paid is logged too; the paid webhook then refunds it.
 - **Another provider** (Midtrans, Xendit) is one more `payment.Provider` implementation
   passed to `payment.NewService` in `internal/app`; booking doesn't change. Its webhook
   is `/api/v1/webhooks/payments/<Name()>` with no new route.

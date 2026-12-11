@@ -1,4 +1,4 @@
--- Reference only: full schema derived from documentation/db.dbml.
+-- Reference only: full schema derived from the original db.dbml design (not in this repo).
 -- Not picked up by golang-migrate (no NNNNNN_name.up/down.sql naming) — it exists
 -- purely to show the end-state schema this backend's numbered migrations build up to.
 --
