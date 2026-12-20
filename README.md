@@ -3,6 +3,13 @@
 A dog walker booking app: owners find nearby walkers, book and pay for a walk, chat, and
 review; walkers accept bookings, run the walk and track their earnings.
 
+<table>
+<tr><td align="center"><img src="docs/screenshots/landing.png" width="220" alt="Landing"><br>Landing</td><td align="center"><img src="docs/screenshots/home.png" width="220" alt="Home"><br>Home</td><td align="center"><img src="docs/screenshots/walkers.png" width="220" alt="Matched walkers"><br>Matched walkers</td></tr>
+<tr><td align="center"><img src="docs/screenshots/booking.png" width="220" alt="Live walk"><br>Live walk</td><td align="center"><img src="docs/screenshots/chat.png" width="220" alt="Chat"><br>Chat</td><td align="center"><img src="docs/screenshots/history.png" width="220" alt="Your walks"><br>Your walks</td></tr>
+<tr><td align="center"><img src="docs/screenshots/earnings.png" width="220" alt="Earnings"><br>Earnings</td><td align="center"><img src="docs/screenshots/dogs.png" width="220" alt="Your dogs"><br>Your dogs</td><td align="center"><img src="docs/screenshots/dog-form.png" width="220" alt="Dog form"><br>Dog form</td></tr>
+<tr><td align="center"><img src="docs/screenshots/walker-profile.png" width="220" alt="Walker profile"><br>Walker profile</td></tr>
+</table>
+
 | Folder | What it is | Docs |
 |---|---|---|
 | `backend/` | Go + Gin JSON API (`cmd/api`) and background worker (`cmd/worker`) | [README](backend/README.md), [architecture](backend/docs/architecture.md), [API contract](backend/docs/api-contract.md) |
@@ -204,3 +211,18 @@ when nobody does. Full timelines, the money table, and where each constant lives
 | Payments | Stripe (local emulator in dev) |
 | Frontend | React 19, Vite, React Router, SWR, Tailwind |
 | Auth | JWT in an HTTP-only cookie |
+
+## Documentation
+
+| Doc | What it explains |
+|---|---|
+| [backend/README.md](backend/README.md) | Running the backend locally, payments in dev (Stripe emulator), configuration |
+| [backend/docs/architecture.md](backend/docs/architecture.md) | Backend layout, domains and how they connect, layering rules, response envelope and errors, auth, payments |
+| [backend/docs/api-contract.md](backend/docs/api-contract.md) | Every endpoint: auth, profile, walker profile, dogs, search, bookings, earnings, reviews, chat, realtime events, push, webhook |
+| [frontend/README.md](frontend/README.md) | Running the frontend (dev and Docker), npm scripts |
+| [frontend/docs/architecture.md](frontend/docs/architecture.md) | Component tree, folder structure, import rules, state |
+| [docs/booking-lifecycle.md](docs/booking-lifecycle.md) | Booking statuses, deadlines, cancellations and no-shows, who gets paid what, background jobs |
+| [docs/schema.dbml](docs/schema.dbml) | Database schema for reading and diagrams (dbdiagram.io) |
+| [db/migrations/README.md](db/migrations/README.md) | Migration conventions |
+| [db/seeders/README.md](db/seeders/README.md) | Dev and perf seed data, switching between them, running the benchmark |
+| [docs/screenshots/](docs/screenshots/) | App screenshots used at the top of this README |
